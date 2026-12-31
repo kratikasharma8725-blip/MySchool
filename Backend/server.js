@@ -4,6 +4,8 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const crypto = require('crypto');
 
+const path = require('path');
+
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
@@ -793,4 +795,16 @@ School Context JSON: ${JSON.stringify(contextData || {})}
 });
 
 const PORT = process.env.PORT || 5003;
+
+
+
+const frontendDistPath = path.join(__dirname, '../Frontend/dist');
+app.use(express.static(frontendDistPath));
+
+app.use((req, res) => {
+  res.sendFile(path.join(frontendDistPath, 'index.html'));
+});
+
+
+
 app.listen(PORT, () => console.log(`🚀 MGVM ERP Server running on http://localhost:${PORT}`));
