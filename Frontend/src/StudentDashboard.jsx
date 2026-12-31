@@ -104,7 +104,7 @@ export default function StudentDashboard({ user, setActiveTab }) {
   }, []);
 
   useEffect(() => {
-    fetch('http://localhost:5003/api/notices')
+    fetch('/api/notices...')
       .then((r) => r.json())
       .then((j) => {
         if (j.success && Array.isArray(j.data)) setNotices(j.data);

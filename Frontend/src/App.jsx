@@ -5,7 +5,7 @@ import Documents from './Documents';
 import Fees from './Fees';
 import Extras from './Extras';
 
-const API_BASE = 'http://localhost:5003/api';
+const API_BASE = window.location.origin;
 
 // -------------------- Theme Colors (फोटो के अनुसार) --------------------
 const COLORS = {
