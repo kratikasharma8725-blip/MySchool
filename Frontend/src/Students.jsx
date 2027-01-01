@@ -55,7 +55,7 @@ export default function Students({ apiBase, lang, user }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault(); setStatusMsg('');
-    const url = editingId ? `${apiBase}/api/students/${editingId}` : `${apiBase}/students`;
+    const url = editingId ? `${apiBase}/api/students/${editingId}` : `${apiBase}/api/students`;
     const method = editingId ? 'PUT' : 'POST';
     try {
       const res = await fetch(url, {

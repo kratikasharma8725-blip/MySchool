@@ -42,7 +42,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
   };
 
   const loadClassStudents = async () => {
-    const res = await fetch(`${apiBase}/students?className=${encodeURIComponent(attClass)}`);
+    const res = await fetch(`${apiBase}/api/students?className=${encodeURIComponent(attClass)}`);
     const json = await res.json();
     if (json.success) {
       setStudents(json.data);
