@@ -25,7 +25,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
   const [myLogs, setMyLogs] = useState([]);
 
   const loadTeachersAndLeaves = async () => {
-    const [tRes, lRes] = await Promise.all([fetch(`${apiBase}/api/teachers`), fetch(`${apiBase}/leaves`)]);
+    const [tRes, lRes] = await Promise.all([fetch(`${apiBase}/api/teachers`), fetch(`${apiBase}/api/leaves`)]);
     const tJson = await tRes.json();
     const lJson = await lRes.json();
     if (tJson.success) setTeachers(tJson.data);
@@ -65,7 +65,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
       salary: Number(newTeacher.salary) || 0,
       assignedClasses: newTeacher.assignedClasses.split(',').map((c) => c.trim()).filter(Boolean),
     };
-    const url = editingTeacherId ? `${apiBase}/api/teachers/${editingTeacherId}` : `${apiBase}//api/teachers`;
+    const url = editingTeacherId ? `${apiBase}/api/teachers/${editingTeacherId}` : `${apiBase}/api/teachers`;
     const method = editingTeacherId ? 'PUT' : 'POST';
     await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     setEditingTeacherId(null);
