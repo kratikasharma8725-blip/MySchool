@@ -5,6 +5,7 @@ import Documents from './Documents';
 import Fees from './Fees';
 import Extras from './Extras';
 
+import ClassPromotionCard from './ClassPromotionCard';
 const API_BASE = window.location.origin;
 
 // -------------------- Theme Colors (फोटो के अनुसार) --------------------
@@ -378,6 +379,10 @@ const markAllNotifsRead = () => {
     const json = await res.json();
     if (json.success) setDiaryList(json.data);
   };
+
+  // जब कोई modal या tab खुला हो, तो history में एक dummy state डालें
+  const navGuardRef = React.useRef(false);
+
 
   useEffect(() => {
     if (user) {
@@ -1425,6 +1430,7 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
               </div>
             </div>
 
+
             {/* teacher dashboard notice */}
 
 
@@ -1496,6 +1502,29 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
                 </button>
               ))}
             </div>
+
+                {/* session promote */}
+           {user.role === 'principal' && (
+  <div
+    style={{
+      marginTop: 24,
+      marginBottom: 24,
+      paddingBottom: 8,
+      clear: 'both',
+      width: '100%',
+      flexShrink: 0,
+    }}
+  >
+    <ClassPromotionCard
+      apiBase={API_BASE}
+      onPromoted={() => {
+        if (typeof loadDashboard === 'function') loadDashboard();
+      }}
+    />
+  </div>
+)}
+
+
           </>
         )}
       

@@ -296,6 +296,67 @@ async function seedSyllabusIfEmpty() {
 // -------------------- 5. Auth APIs --------------------
 const PRINCIPAL_PIN_HASH = hashSecret(process.env.PRINCIPAL_PIN || '1234');
 
+//Sesssion promote API
+// मॉडल का नाम आपके server.js के हिसाब से Student (या mongoose.model('Student')) रखें
+const promotedSessionsLog = new Set(); // सर्वर रीस्टार्ट के बाद DB lock/log में रखना और बेहतर है
+
+function isServerPromotionWindowOpen(date = new Date()) {
+  const month = date.getMonth() + 1;
+  return month >= 4 && month <= 6; // अप्रैल - जून
+}
+
+app.post('/api/students/promote', async (req, res) => {
+  try {
+    const { fromClass, toClass, session = '2027-28', role } = req.body || {};
+
+    // अगर आपके पास auth middleware है तो req.user?.role से चेक करें
+    const effectiveRole = req.user?.role || role;
+    if (effectiveRole && effectiveRole !== 'principal') {
+      return res.status(403).json({ success: false, message: 'सिर्फ़ Principal को अनुमति है' });
+    }
+
+    if (!isServerPromotionWindowOpen()) {
+      return res.status(403).json({
+        success: false,
+        message: 'अभी सत्र प्रमोशन लॉक है। यह अप्रैल–जून के बीच ही चलेगा।',
+      });
+    }
+
+    if (!fromClass || !toClass) {
+      return res.status(400).json({ success: false, message: 'fromClass और toClass ज़रूरी हैं' });
+    }
+
+    const lockKey = `${session}:${fromClass}->${toClass}`;
+    if (promotedSessionsLog.has(lockKey)) {
+      return res.status(409).json({
+        success: false,
+        message: `सत्र ${session} के लिए ${fromClass} → ${toClass} पहले ही प्रमोट हो चुका है।`,
+      });
+    }
+
+    // ज़रूरत के हिसाब से className या class फ़ील्ड मिला लें
+    const filter = { $or: [{ className: fromClass }, { class: fromClass }] };
+    const update = { $set: { className: toClass, session } };
+
+    const result = await Student.updateMany(filter, update);
+    const promotedCount = result?.modifiedCount ?? result?.nModified ?? 0;
+
+    promotedSessionsLog.add(lockKey);
+
+    return res.json({
+      success: true,
+      promotedCount,
+      fromClass,
+      toClass,
+      session,
+    });
+  } catch (err) {
+    console.error('Promote error:', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+
 app.post('/api/auth/login', async (req, res) => {
   try {
     const { role, mobile, pin, scholarNo } = req.body;
