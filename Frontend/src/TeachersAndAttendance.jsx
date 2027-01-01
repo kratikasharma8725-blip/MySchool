@@ -86,7 +86,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
 
   const handleLeaveSubmit = async (e) => {
     e.preventDefault();
-    await fetch(`${apiBase}/leaves`, {
+    await fetch(`${apiBase}/api/leaves`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...leaveForm, teacherId: user.id, teacherName: user.name }),
     });
@@ -96,7 +96,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
   };
 
   const updateLeaveStatus = async (id, status) => {
-    await fetch(`${apiBase}/leaves/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+    await fetch(`${apiBase}/api/leaves/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
     loadTeachersAndLeaves();
   };
 
@@ -129,7 +129,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     const records = students.map((s) => ({
       studentId: s._id, name: s.name, scholarNo: s.scholarNo, mobile: s.mobile, status: attMap[s._id] || 'Present',
     }));
-    const res = await fetch(`${apiBase}/attendance`, {
+    const res = await fetch(`${apiBase}/api/attendance`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ date: attDate, className: attClass, records }),
     });

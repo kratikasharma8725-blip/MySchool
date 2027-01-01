@@ -13,7 +13,7 @@ export default function Fees({ apiBase, user }) {
   const [receipt, setReceipt] = useState(null);
 
   const loadData = async () => {
-    const [sRes, fRes] = await Promise.all([fetch(`${apiBase}/api/students`), fetch(`${apiBase}/fees`)]);
+    const [sRes, fRes] = await Promise.all([fetch(`${apiBase}/api/students`), fetch(`${apiBase}/api/fees`)]);
     const sJson = await sRes.json(); const fJson = await fRes.json();
     if (sJson.success) setStudents(sJson.data);
     if (fJson.success) setFees(fJson.data);
@@ -25,7 +25,7 @@ export default function Fees({ apiBase, user }) {
 
   const handlePayFee = async (e) => {
     e.preventDefault(); if (!selectedStudent || !amount) return;
-    const res = await fetch(`${apiBase}/fees`, {
+    const res = await fetch(`${apiBase}/api/fees`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ studentId: selectedStudent._id, studentName: selectedStudent.name, className: selectedStudent.className, amount: Number(amount), feeType, mode, upiRef, date: new Date().toISOString().slice(0, 10), note }),
     });
@@ -35,7 +35,7 @@ export default function Fees({ apiBase, user }) {
 
   const handleDeleteFee = async (id) => {
     if (!window.confirm('क्या आप इस फीस रसीद को हटाना चाहते हैं?')) return;
-    await fetch(`${apiBase}/fees/${id}`, { method: 'DELETE' }); loadData();
+    await fetch(`${apiBase}/api/fees/${id}`, { method: 'DELETE' }); loadData();
   };
 
   const sendWhatsAppReminder = (s) => {

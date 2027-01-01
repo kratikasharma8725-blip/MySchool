@@ -156,7 +156,7 @@ export default function App() {
   const loadMcqTests = async () => {
     const qs = user?.role === 'parent' ? `?className=${encodeURIComponent(user.className)}` : '';
     try {
-      const res = await fetch(`${API_BASE}/mcq-tests${qs}`);
+      const res = await fetch(`${API_BASE}/api/mcq-tests${qs}`);
       const json = await res.json();
       if (json.success) setMcqTests(json.data);
     } catch (e) {}
@@ -185,7 +185,7 @@ export default function App() {
     e.preventDefault();
     const stu = allStudents.find((s) => s._id === pDiaryForm.studentId);
     if (!stu) return alert('कृपया एक छात्र चुनें');
-    await fetch(`${API_BASE}/diary`, {
+    await fetch(`${API_BASE}/api/diary`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -213,7 +213,7 @@ export default function App() {
         classes: (user.assignedClasses || []).join(','),
         teacherId: user.id || '',
       }).toString();
-      const res = await fetch(`${API_BASE}/dashboard/summary?${qs}`);
+      const res = await fetch(`${API_BASE}/api/dashboard/summary?${qs}`);
       const json = await res.json();
       if (json.success) setSummary(json);
     } catch (e) {}
@@ -221,7 +221,7 @@ export default function App() {
 
   const loadPendingFeeList = async () => {
     try {
-      const res = await fetch(`${API_BASE}/fees/pending-list`);
+      const res = await fetch(`${API_BASE}/api/fees/pending-list`);
       const json = await res.json();
       if (json.success) setPendingFeeList(json.data);
     } catch (e) {}
@@ -229,7 +229,7 @@ export default function App() {
 
   const loadNotices = async () => {
     try {
-      const res = await fetch(`${API_BASE}/notices`);
+      const res = await fetch(`${API_BASE}/api/notices`);
       const json = await res.json();
       if (json.success) setNotices(json.data);
     } catch (e) {}
@@ -240,7 +240,7 @@ export default function App() {
       const cls = user?.role === 'parent' ? user.className : sylFilter.className;
       const med = user?.role === 'parent' ? user.medium || 'Hindi' : sylFilter.medium;
       const res = await fetch(
-        `${API_BASE}/syllabus?className=${encodeURIComponent(cls)}&medium=${encodeURIComponent(med)}`
+        `${API_BASE}/api/syllabus?className=${encodeURIComponent(cls)}&medium=${encodeURIComponent(med)}`
       );
       const json = await res.json();
       if (json.success) setSyllabus(json.data);
@@ -258,7 +258,7 @@ export default function App() {
       user?.role === 'parent'
         ? `?className=${encodeURIComponent(user.className)}&studentId=${encodeURIComponent(user.id)}`
         : '';
-    const res = await fetch(`${API_BASE}/diary${qs}`);
+    const res = await fetch(`${API_BASE}/api/diary${qs}`);
     const json = await res.json();
     if (json.success) setDiaryList(json.data);
   };
@@ -277,7 +277,7 @@ export default function App() {
   studentId: user.id || '',
   scholarNo: user.scholarNo || '',
 }).toString();
-fetch(`${API_BASE}/marksheets?${qsStu}`)
+fetch(`${API_BASE}/api/marksheets?${qsStu}`)
   .then((r) => r.json())
   .then((j) => {
     if (j.success) {
@@ -295,7 +295,7 @@ fetch(`${API_BASE}/marksheets?${qsStu}`)
 
 
 
-        fetch(`${API_BASE}/tests?className=${encodeURIComponent(user.className)}`)
+        fetch(`${API_BASE}/api/tests?className=${encodeURIComponent(user.className)}`)
           .then((r) => r.json())
           .then((j) => j.success && setParentTests(j.data));
       } else {
@@ -433,7 +433,7 @@ fetch(`${API_BASE}/marksheets?${qsStu}`)
 
   const saveClassHomework = async (e) => {
     e.preventDefault();
-    await fetch(`${API_BASE}/diary`, {
+    await fetch(`${API_BASE}/api/diary`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -806,7 +806,7 @@ fetch(`${API_BASE}/marksheets?${qsStu}`)
                       type="button"
                       onClick={async () => {
                         const ansArray = t.questions.map((_, qIdx) => selectedAnswers[`${t._id}_${qIdx}`] ?? -1);
-                        const res = await fetch(`${API_BASE}/mcq-submit`, {
+                        const res = await fetch(`${API_BASE}/api/mcq-submit`, {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
@@ -1297,7 +1297,7 @@ fetch(`${API_BASE}/marksheets?${qsStu}`)
                 type="button"
                 onClick={async () => {
                   if (!mcqForm.subject || !mcqForm.title) return alert('विषय और टेस्ट का नाम भरें');
-                  await fetch(`${API_BASE}/mcq-tests`, {
+                  await fetch(`${API_BASE}/api/mcq-tests`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ...mcqForm, teacherName: user.name, questions: mcqQuestions }),
@@ -1340,7 +1340,7 @@ fetch(`${API_BASE}/marksheets?${qsStu}`)
           <div style={whiteCard}>
             <h3 style={{ color: COLORS.navyTop, marginTop: 0 }}>🔔 {txt.notices}</h3>
             {user.role === 'principal' && (
-              <form onSubmit={async (e) => { e.preventDefault(); await fetch(`${API_BASE}/notices`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newNotice) }); setNewNotice({ title: '', message: '' }); loadNotices(); }} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+              <form onSubmit={async (e) => { e.preventDefault(); await fetch(`${API_BASE}/api/notices`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newNotice) }); setNewNotice({ title: '', message: '' }); loadNotices(); }} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
                 <input placeholder="शीर्षक" value={newNotice.title} onChange={(e) => setNewNotice({ ...newNotice, title: e.target.value })} style={inpLight} />
                 <textarea placeholder="संदेश" value={newNotice.message} onChange={(e) => setNewNotice({ ...newNotice, message: e.target.value })} style={inpLight} />
                 <button type="submit" style={pillBtn(COLORS.blue)}>सेव करें</button>

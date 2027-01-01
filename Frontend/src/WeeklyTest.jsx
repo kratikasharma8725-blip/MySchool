@@ -29,8 +29,8 @@ export default function WeeklyTest({ apiBase, user }) {
       const attemptsQuery =
         user.role === 'parent' ? `?studentId=${encodeURIComponent(user.id)}` : '';
       const [tRes, aRes] = await Promise.all([
-        fetch(`${apiBase}/weekly-tests${q}`),
-        fetch(`${apiBase}/weekly-tests/attempts${attemptsQuery}`),
+        fetch(`${apiBase}/api/weekly-tests${q}`),
+        fetch(`${apiBase}/api/weekly-tests/attempts${attemptsQuery}`),
       ]);
       const tJson = await tRes.json();
       const aJson = await aRes.json();
@@ -76,7 +76,7 @@ export default function WeeklyTest({ apiBase, user }) {
       return setMsg('❌ कम से कम 1 पूरा ऑब्जेक्टिव प्रश्न और 4 विकल्प भरें।');
     }
 
-    const res = await fetch(`${apiBase}/weekly-tests`, {
+    const res = await fetch(`${apiBase}/api/weekly-tests`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -101,7 +101,7 @@ export default function WeeklyTest({ apiBase, user }) {
 
   const handleDeleteTest = async (id) => {
     if (!window.confirm('क्या आप यह वीकली टेस्ट हटाना चाहते हैं?')) return;
-    await fetch(`${apiBase}/weekly-tests/${id}`, { method: 'DELETE' });
+    await fetch(`${apiBase}/api/weekly-tests/${id}`, { method: 'DELETE' });
     if (activeTest?._id === id) setActiveTest(null);
     loadData();
   };
@@ -115,7 +115,7 @@ export default function WeeklyTest({ apiBase, user }) {
 
   const handleSubmitTest = async () => {
     if (!activeTest) return;
-    const res = await fetch(`${apiBase}/weekly-tests/${activeTest._id}/submit`, {
+    const res = await fetch(`${apiBase}/api/weekly-tests/${activeTest._id}/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -12,13 +12,13 @@ export default function DiaryAndTests({ apiBase, user }) {
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
 
-  const loadDiary = async () => { const res = await fetch(`${apiBase}/diary`); const json = await res.json(); if (json.success) setDiaryList(json.data); };
+  const loadDiary = async () => { const res = await fetch(`${apiBase}/api/diary`); const json = await res.json(); if (json.success) setDiaryList(json.data); };
   const loadStudents = async () => {
     const res = await fetch(`${apiBase}/api/students`); const json = await res.json();
     if (json.success) { setStudents(json.data); if (json.data.length > 0 && !bonafideStudentId) setBonafideStudentId(json.data[0]._id); }
   };
   const loadTests = async () => {
-    const res = await fetch(`${apiBase}/tests?className=${encodeURIComponent(testForm.className)}&month=${encodeURIComponent(testForm.month)}`);
+    const res = await fetch(`${apiBase}/api/tests?className=${encodeURIComponent(testForm.className)}&month=${encodeURIComponent(testForm.month)}`);
     const json = await res.json(); if (json.success) setTests(json.data);
   };
   useEffect(() => { loadDiary(); loadStudents(); }, []);
@@ -30,20 +30,20 @@ export default function DiaryAndTests({ apiBase, user }) {
   };
   const handleSaveDiary = async (e) => {
     e.preventDefault();
-    await fetch(`${apiBase}/diary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...diaryForm, teacherName: user.name }) });
+    await fetch(`${apiBase}/api/diary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...diaryForm, teacherName: user.name }) });
     setDiaryForm({ ...diaryForm, subject: '', homework: '', photo: '' }); loadDiary();
   };
-  const handleDeleteDiary = async (id) => { await fetch(`${apiBase}/diary/${id}`, { method: 'DELETE' }); loadDiary(); };
+  const handleDeleteDiary = async (id) => { await fetch(`${apiBase}/api/diary/${id}`, { method: 'DELETE' }); loadDiary(); };
 
   const handleSaveTest = async (e) => {
     e.preventDefault(); const stu = students.find((s) => s._id === testForm.studentId); if (!stu) return alert('कृपया छात्र चुनें');
-    await fetch(`${apiBase}/tests`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...testForm, studentName: stu.name, maxMarks: Number(testForm.maxMarks) || 20, obtainedMarks: Number(testForm.obtainedMarks) || 0 }) });
+    await fetch(`${apiBase}/api/tests`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...testForm, studentName: stu.name, maxMarks: Number(testForm.maxMarks) || 20, obtainedMarks: Number(testForm.obtainedMarks) || 0 }) });
     setTestForm({ ...testForm, obtainedMarks: '' }); loadTests();
   };
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
-    const res = await fetch(`${apiBase}/auth/change-password`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ teacherId: user.id, oldPassword: oldPass, newPassword: newPass }) });
+    const res = await fetch(`${apiBase}/api/auth/change-password`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ teacherId: user.id, oldPassword: oldPass, newPassword: newPass }) });
     const json = await res.json(); alert(json.message); if (json.success) { setOldPass(''); setNewPass(''); }
   };
 

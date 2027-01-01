@@ -13,13 +13,13 @@ export default function Extras({ apiBase, user }) {
   const [galForm, setGalForm] = useState({ title: '', imageUrl: '' });
 
   const loadAll = async () => {
-    const [tRes, gRes] = await Promise.all([fetch(`${apiBase}/api/teachers`), fetch(`${apiBase}/gallery`)]);
+    const [tRes, gRes] = await Promise.all([fetch(`${apiBase}/api/teachers`), fetch(`${apiBase}/api/gallery`)]);
     const tJson = await tRes.json(); const gJson = await gRes.json();
     if (tJson.success) { setTeachers(tJson.data); if (tJson.data.length > 0 && !selectedTeacherId) setSelectedTeacherId(tJson.data[0]._id); }
     if (gJson.success) setGallery(gJson.data);
   };
   const loadTimetable = async () => {
-    const res = await fetch(`${apiBase}/timetable?className=${encodeURIComponent(ttClass)}`);
+    const res = await fetch(`${apiBase}/api/timetable?className=${encodeURIComponent(ttClass)}`);
     const json = await res.json(); if (json.success) setTimetable(json.data);
   };
   useEffect(() => { loadAll(); }, []);
@@ -30,10 +30,10 @@ export default function Extras({ apiBase, user }) {
 
   const handleAddTimetable = async (e) => {
     e.preventDefault();
-    await fetch(`${apiBase}/timetable`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...ttForm, className: ttClass }) });
+    await fetch(`${apiBase}/api/timetable`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...ttForm, className: ttClass }) });
     setTtForm({ ...ttForm, subject: '', teacherName: '' }); loadTimetable();
   };
-  const handleDeleteTT = async (id) => { await fetch(`${apiBase}/timetable/${id}`, { method: 'DELETE' }); loadTimetable(); };
+  const handleDeleteTT = async (id) => { await fetch(`${apiBase}/api/timetable/${id}`, { method: 'DELETE' }); loadTimetable(); };
 
   const handlePhotoSelect = (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -41,10 +41,10 @@ export default function Extras({ apiBase, user }) {
   };
   const handleAddPhoto = async (e) => {
     e.preventDefault(); if (!galForm.title || !galForm.imageUrl) return alert('शीर्षक और फोटो दोनों चुनें');
-    await fetch(`${apiBase}/gallery`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(galForm) });
+    await fetch(`${apiBase}/api/gallery`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(galForm) });
     setGalForm({ title: '', imageUrl: '' }); loadAll();
   };
-  const handleDeletePhoto = async (id) => { await fetch(`${apiBase}/gallery/${id}`, { method: 'DELETE' }); loadAll(); };
+  const handleDeletePhoto = async (id) => { await fetch(`${apiBase}/api/gallery/${id}`, { method: 'DELETE' }); loadAll(); };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
