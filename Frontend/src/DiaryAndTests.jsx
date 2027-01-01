@@ -14,7 +14,7 @@ export default function DiaryAndTests({ apiBase, user }) {
 
   const loadDiary = async () => { const res = await fetch(`${apiBase}/diary`); const json = await res.json(); if (json.success) setDiaryList(json.data); };
   const loadStudents = async () => {
-    const res = await fetch(`${apiBase}/students`); const json = await res.json();
+    const res = await fetch(`${apiBase}/api/students`); const json = await res.json();
     if (json.success) { setStudents(json.data); if (json.data.length > 0 && !bonafideStudentId) setBonafideStudentId(json.data[0]._id); }
   };
   const loadTests = async () => {

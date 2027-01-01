@@ -64,7 +64,7 @@ const showAdmitCard = !(hideAdmitCard || isParentMarksheetOnly);
   ]);
 
   useEffect(() => {
-    fetch(`${apiBase}/students`)
+    fetch(`${apiBase}/api/students`)
       .then((r) => r.json())
       .then((j) => {
         if (j.success) {

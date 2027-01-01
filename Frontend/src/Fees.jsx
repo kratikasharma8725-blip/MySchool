@@ -13,7 +13,7 @@ export default function Fees({ apiBase, user }) {
   const [receipt, setReceipt] = useState(null);
 
   const loadData = async () => {
-    const [sRes, fRes] = await Promise.all([fetch(`${apiBase}/students`), fetch(`${apiBase}/fees`)]);
+    const [sRes, fRes] = await Promise.all([fetch(`${apiBase}/api/students`), fetch(`${apiBase}/fees`)]);
     const sJson = await sRes.json(); const fJson = await fRes.json();
     if (sJson.success) setStudents(sJson.data);
     if (fJson.success) setFees(fJson.data);

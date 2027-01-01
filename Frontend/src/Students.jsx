@@ -21,7 +21,7 @@ export default function Students({ apiBase, lang, user }) {
   const loadStudents = async () => {
     try {
       const q = `?search=${encodeURIComponent(search)}&className=${encodeURIComponent(classFilter)}`;
-      const res = await fetch(`${apiBase}/students${q}`);
+      const res = await fetch(`${apiBase}/api/students${q}`);
       const json = await res.json();
       if (json.success) setStudents(json.data);
     } catch (err) {}
@@ -55,7 +55,7 @@ export default function Students({ apiBase, lang, user }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault(); setStatusMsg('');
-    const url = editingId ? `${apiBase}/students/${editingId}` : `${apiBase}/students`;
+    const url = editingId ? `${apiBase}/api/students/${editingId}` : `${apiBase}/students`;
     const method = editingId ? 'PUT' : 'POST';
     try {
       const res = await fetch(url, {
@@ -88,7 +88,7 @@ export default function Students({ apiBase, lang, user }) {
 
   const handleDelete = async (id) => {
     if (!window.confirm('क्या आप इस छात्र का रिकॉर्ड हटाना चाहते हैं?')) return;
-    await fetch(`${apiBase}/students/${id}`, { method: 'DELETE' });
+    await fetch(`${apiBase}/api/students/${id}`, { method: 'DELETE' });
     loadStudents();
   };
 
@@ -132,7 +132,7 @@ export default function Students({ apiBase, lang, user }) {
           return obj;
         });
 
-      const res = await fetch(`${apiBase}/students/bulk-import`, {
+      const res = await fetch(`${apiBase}/api/students/bulk-import`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rows }),

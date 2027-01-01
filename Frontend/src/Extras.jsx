@@ -13,7 +13,7 @@ export default function Extras({ apiBase, user }) {
   const [galForm, setGalForm] = useState({ title: '', imageUrl: '' });
 
   const loadAll = async () => {
-    const [tRes, gRes] = await Promise.all([fetch(`${apiBase}/teachers`), fetch(`${apiBase}/gallery`)]);
+    const [tRes, gRes] = await Promise.all([fetch(`${apiBase}/api/teachers`), fetch(`${apiBase}/gallery`)]);
     const tJson = await tRes.json(); const gJson = await gRes.json();
     if (tJson.success) { setTeachers(tJson.data); if (tJson.data.length > 0 && !selectedTeacherId) setSelectedTeacherId(tJson.data[0]._id); }
     if (gJson.success) setGallery(gJson.data);

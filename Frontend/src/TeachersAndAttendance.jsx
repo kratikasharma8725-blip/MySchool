@@ -25,7 +25,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
   const [myLogs, setMyLogs] = useState([]);
 
   const loadTeachersAndLeaves = async () => {
-    const [tRes, lRes] = await Promise.all([fetch(`${apiBase}/teachers`), fetch(`${apiBase}/leaves`)]);
+    const [tRes, lRes] = await Promise.all([fetch(`${apiBase}/api/teachers`), fetch(`${apiBase}/leaves`)]);
     const tJson = await tRes.json();
     const lJson = await lRes.json();
     if (tJson.success) setTeachers(tJson.data);
@@ -35,7 +35,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
   const loadMyTodayAtt = async () => {
     if (!user.id) return;
     try {
-      const res = await fetch(`${apiBase}/teacher-attendance/today/${user.id}`);
+      const res = await fetch(`${apiBase}/api/teacher-attendance/today/${user.id}`);
       const json = await res.json();
       if (json.success) setMyLogs(json.data);
     } catch (e) {}
@@ -65,7 +65,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
       salary: Number(newTeacher.salary) || 0,
       assignedClasses: newTeacher.assignedClasses.split(',').map((c) => c.trim()).filter(Boolean),
     };
-    const url = editingTeacherId ? `${apiBase}/teachers/${editingTeacherId}` : `${apiBase}/teachers`;
+    const url = editingTeacherId ? `${apiBase}/api/teachers/${editingTeacherId}` : `${apiBase}//api/teachers`;
     const method = editingTeacherId ? 'PUT' : 'POST';
     await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     setEditingTeacherId(null);
@@ -80,7 +80,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
 
   const handleDeleteTeacher = async (id) => {
     if (!window.confirm('क्या आप इस टीचर को हटाना चाहते हैं?')) return;
-    await fetch(`${apiBase}/teachers/${id}`, { method: 'DELETE' });
+    await fetch(`${apiBase}/api/teachers/${id}`, { method: 'DELETE' });
     loadTeachersAndLeaves();
   };
 
@@ -116,7 +116,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     if (v.srcObject) v.srcObject.getTracks().forEach((t) => t.stop());
     setCameraOn(false);
 
-    const res = await fetch(`${apiBase}/teacher-attendance`, {
+    const res = await fetch(`${apiBase}/api/teacher-attendance`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ teacherId: user.id, teacherName: user.name, photo: img, type: attType }),
     });

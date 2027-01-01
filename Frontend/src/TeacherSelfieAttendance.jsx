@@ -13,7 +13,7 @@ export default function TeacherSelfieAttendance({ apiBase, user }) {
 
   const loadLogs = async () => {
     try {
-      const res = await fetch(`${apiBase}/teacher-attendance?date=${encodeURIComponent(date)}`);
+      const res = await fetch(`${apiBase}/api/teacher-attendance?date=${encodeURIComponent(date)}`);
       const json = await res.json();
       if (json.success) {
         setLogs(json.data || []);
@@ -71,7 +71,7 @@ export default function TeacherSelfieAttendance({ apiBase, user }) {
   const handleCheckIn = async () => {
     setStatusMsg('');
     if (!photo) return setStatusMsg('❌ पहले सेल्फ़ी लें या अपलोड करें।');
-    const res = await fetch(`${apiBase}/teacher-attendance/check-in`, {
+    const res = await fetch(`${apiBase}/api/teacher-attendance/check-in`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ teacherId: user.id, selfiePhoto: photo }),
@@ -88,7 +88,7 @@ export default function TeacherSelfieAttendance({ apiBase, user }) {
 
   const handleCheckOut = async () => {
     setStatusMsg('');
-    const res = await fetch(`${apiBase}/teacher-attendance/check-out`, {
+    const res = await fetch(`${apiBase}/api/teacher-attendance/check-out`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ teacherId: user.id }),

@@ -248,7 +248,7 @@ export default function App() {
   };
 
   const loadStudentsForDiary = async () => {
-    const res = await fetch(`${API_BASE}/students`);
+    const res = await fetch(`${API_BASE}/api/students`);
     const json = await res.json();
     if (json.success) setAllStudents(json.data);
   };
