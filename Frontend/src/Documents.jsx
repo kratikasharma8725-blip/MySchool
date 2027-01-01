@@ -5,12 +5,25 @@ export default function Documents({ apiBase, user ,hideTC, hideAdmitCard, docmod
   const [mode, setMode] = useState('bulk'); // 'single' | 'bulk'
   const [selectedClass, setSelectedClass] = useState('All');
   const [selectedId, setSelectedId] = useState('');
+  
+  const role = String(user?.role || '').toLowerCase();
+  const isPrincipal = role === 'principal';
+  const isTeacher = role === 'teacher';
+
   const [docType, setDocType] = useState('marksheet'); // 'idcard' | 'marksheet' | 'tc' | 'admitcard'
 
-   const isParentMarksheetOnly =
-  mode === 'marksheetOnly' || (user?.role === 'parent' && (hideTC || hideAdmitCard));
-const showTC = !(hideTC || mode === 'noTC' || isParentMarksheetOnly);
-const showAdmitCard = !(hideAdmitCard || isParentMarksheetOnly);
+  const isParentMarksheetOnly =
+    mode === 'marksheetOnly' || (role === 'parent' && (hideTC || hideAdmitCard));
+  const showTC =
+    isPrincipal || (!isTeacher && !(hideTC || mode === 'noTC' || isParentMarksheetOnly));
+  const showAdmitCard =
+    isPrincipal || (!isTeacher && !(hideAdmitCard || isParentMarksheetOnly));
+
+    useEffect(() => {
+    if (isTeacher && (docType === 'tc' || docType === 'admitcard')) {
+      setDocType('marksheet');
+    }
+  }, [isTeacher, docType]);
 
   const [form, setForm] = useState({
     name: '',
@@ -757,15 +770,27 @@ const showAdmitCard = !(hideAdmitCard || isParentMarksheetOnly);
           </select>
         )}
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button onClick={() => setDocType('marksheet')} style={tabBtn(docType === 'marksheet')}>📄 मार्कशीट</button>
-          
-             {showTC && <button onClick={() => setDocType('tc')}>TC</button>}
+       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+  <button type="button" onClick={() => setDocType('marksheet')} style={tabBtn(docType === 'marksheet')}>
+    📄 मार्कशीट
+  </button>
 
-             {showAdmitCard && <button onClick={() => setDocType('admit')}>Admit Card</button>}
+  {showTC && (
+    <button type="button" onClick={() => setDocType('tc')} style={tabBtn(docType === 'tc')}>
+      TC
+    </button>
+  )}
 
-          <button onClick={() => setDocType('idcard')} style={tabBtn(docType === 'idcard')}>🪪 आईडी कार्ड</button>
-        </div>
+  {showAdmitCard && (
+    <button type="button" onClick={() => setDocType('admitcard')} style={tabBtn(docType === 'admitcard')}>
+      Admit Card
+    </button>
+  )}
+
+  <button type="button" onClick={() => setDocType('idcard')} style={tabBtn(docType === 'idcard')}>
+    🪪 आईडी कार्ड
+  </button>
+</div>
 
         <button
           onClick={() => window.print()}
