@@ -1,6 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 
-export default function TeachersAndAttendance({ apiBase, user, initialView = 'attendance' }) {
+const getISTDateStr = (d = new Date()) => {
+  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+};
+
+export default function TeachersAndAttendance({
+  apiBase,
+  user,
+  initialView = 'attendance',
+  onAttendanceSaved,
+}) {
   const [view, setView] = useState(initialView);
   const [teachers, setTeachers] = useState([]);
   const [leaves, setLeaves] = useState([]);
@@ -13,9 +23,11 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     : ['Nursery', 'KG-1', 'KG-2', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th'];
 
   const [attClass, setAttClass] = useState(allowedClasses[0] || '5th');
-  const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attDate, setAttDate] = useState(getISTDateStr());
   const [students, setStudents] = useState([]);
   const [attMap, setAttMap] = useState({});
+  const [savedNotice, setSavedNotice] = useState('');
+  const [savingAtt, setSavingAtt] = useState(false);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -46,9 +58,7 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     const json = await res.json();
     if (json.success) {
       setStudents(json.data);
-      const initial = {};
-      json.data.forEach((s) => (initial[s._id] = 'Present'));
-      setAttMap(initial);
+      setAttMap({});
     }
   };
 
@@ -56,7 +66,13 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     loadTeachersAndLeaves();
     loadMyTodayAtt();
   }, []);
-  useEffect(() => { if (view === 'attendance') loadClassStudents(); }, [view, attClass]);
+
+  useEffect(() => {
+    if (view === 'attendance') {
+      setSavedNotice('');
+      loadClassStudents();
+    }
+  }, [view, attClass]);
 
   const handleSaveTeacher = async (e) => {
     e.preventDefault();
@@ -125,16 +141,58 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     loadMyTodayAtt();
   };
 
-  const saveAttendanceToDB = async () => {
-    const records = students.map((s) => ({
-      studentId: s._id, name: s.name, scholarNo: s.scholarNo, mobile: s.mobile, status: attMap[s._id] || 'Present',
-    }));
-    const res = await fetch(`${apiBase}/api/attendance`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: attDate, className: attClass, records }),
+  const setStudentStatus = (studentId, status) => {
+    setAttMap((prev) => {
+      if (prev[studentId]) return prev;
+      return { ...prev, [studentId]: status };
     });
-    const json = await res.json();
-    alert(json.message || 'अटेंडेंस सेव हो गई!');
+    setSavedNotice('');
+  };
+
+  const resetStudentStatus = (studentId) => {
+    setAttMap((prev) => {
+      const next = { ...prev };
+      delete next[studentId];
+      return next;
+    });
+    setSavedNotice('');
+  };
+
+  const saveAttendanceToDB = async () => {
+    const markedStudents = students.filter((s) => attMap[s._id] === 'Present' || attMap[s._id] === 'Absent');
+    if (markedStudents.length === 0) {
+      return alert('पहले कम से कम एक छात्र की उपस्थित या अनुपस्थिति चुनें।');
+    }
+
+    setSavingAtt(true);
+    try {
+      const records = markedStudents.map((s) => ({
+        studentId: s._id,
+        name: s.name,
+        scholarNo: s.scholarNo,
+        mobile: s.mobile,
+        status: attMap[s._id],
+      }));
+      const presentTotal = records.filter((r) => r.status === 'Present').length;
+      const absentTotal = records.length - presentTotal;
+
+      const res = await fetch(`${apiBase}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: attDate, className: attClass, records }),
+      });
+      const json = await res.json();
+
+      if (onAttendanceSaved) {
+        await onAttendanceSaved();
+      }
+      setSavedNotice(
+        `✅ हाज़िरी दर्ज हो गई (${attClass}, ${attDate}) — उपस्थित: ${presentTotal}, अनुपस्थित: ${absentTotal}`
+      );
+      alert(json.message || 'अटेंडेंस सेव हो गई!');
+    } finally {
+      setSavingAtt(false);
+    }
   };
 
   const sendWhatsAppAbsent = (s) => {
@@ -142,6 +200,9 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     const msg = encodeURIComponent(`नमस्ते अभिभावक, माँ गायत्री विद्या मन्दिर, कपेली से सूचना: आज (${attDate}) आपका बच्चा ${s.name} (कक्षा ${s.className}) अनुपस्थित है।`);
     window.open(`https://wa.me/91${s.mobile}?text=${msg}`, '_blank');
   };
+
+  const presentCount = Object.values(attMap).filter((v) => v === 'Present').length;
+  const absentCount = Object.values(attMap).filter((v) => v === 'Absent').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -179,25 +240,101 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
 
           <div style={card}>
             <h3 style={{ marginTop: 0 }}>📋 छात्र दैनिक हाजिरी</h3>
-            <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 10, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <input type="date" value={attDate} onChange={(e) => setAttDate(e.target.value)} style={{ ...inp, width: 170 }} />
               <select value={attClass} onChange={(e) => setAttClass(e.target.value)} style={{ ...inp, width: 140 }}>
                 {allowedClasses.map((c) => (<option key={c} value={c}>{c}</option>))}
               </select>
-              <button onClick={saveAttendanceToDB} style={{ ...btn, background: '#16a34a' }}>💾 अटेंडेंस सेव करें</button>
+              <button onClick={saveAttendanceToDB} disabled={savingAtt} style={{ ...btn, background: '#16a34a', opacity: savingAtt ? 0.7 : 1 }}>
+                {savingAtt ? 'सेव हो रहा है...' : '💾 अटेंडेंस सेव करें'}
+              </button>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#334155' }}>
+                उपस्थित: {presentCount} | अनुपस्थित: {absentCount}
+              </span>
             </div>
-            {students.map((s) => (
-              <div key={s._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, background: '#F8FAFC', border: '1px solid #D8E2F0', color: '#0F172A', borderRadius: 8, marginBottom: 6 }}>
-                <div><strong>{s.name}</strong> <small>({s.scholarNo})</small></div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button onClick={() => setAttMap({ ...attMap, [s._id]: 'Present' })} style={{ ...btnSm, background: attMap[s._id] === 'Present' ? '#16a34a' : '#334155' }}>उपस्थित</button>
-                  <button onClick={() => setAttMap({ ...attMap, [s._id]: 'Absent' })} style={{ ...btnSm, background: attMap[s._id] === 'Absent' ? '#dc2626' : '#334155' }}>अनुपस्थित</button>
-                  {user.role === 'principal' && attMap[s._id] === 'Absent' && (
-                    <button onClick={() => sendWhatsAppAbsent(s)} style={{ ...btnSm, background: '#15803d' }}>WhatsApp</button>
-                  )}
-                </div>
+
+            {savedNotice && (
+              <div style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 8, background: '#DCFCE7', border: '1px solid #16A34A', color: '#14532D', fontWeight: 700, fontSize: 13 }}>
+                {savedNotice}
               </div>
-            ))}
+            )}
+
+            {students.map((s) => {
+              const currentStatus = attMap[s._id];
+              const isLocked = Boolean(currentStatus);
+              const isPresent = currentStatus === 'Present';
+              const isAbsent = currentStatus === 'Absent';
+
+              return (
+                <div
+                  key={s._id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: 10,
+                    background: isPresent ? '#F0FDF4' : isAbsent ? '#FEF2F2' : '#F8FAFC',
+                    border: isPresent ? '1px solid #15803D' : isAbsent ? '1px solid #B91C1C' : '1px solid #D8E2F0',
+                    color: '#0F172A',
+                    borderRadius: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  <div>
+                    <strong>{s.name}</strong> <small>({s.scholarNo})</small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      onClick={() => setStudentStatus(s._id, 'Present')}
+                      style={{
+                        ...btnSm,
+                        fontWeight: 700,
+                        background: isPresent ? '#15803D' : '#DCFCE7',
+                        color: isPresent ? '#FFFFFF' : '#166534',
+                        border: isPresent ? '2px solid #052E16' : '1px solid #86EFAC',
+                        cursor: isLocked ? 'default' : 'pointer',
+                      }}
+                    >
+                      {isPresent ? '✓ उपस्थित (लॉक)' : 'उपस्थिति'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      onClick={() => setStudentStatus(s._id, 'Absent')}
+                      style={{
+                        ...btnSm,
+                        fontWeight: 700,
+                        background: isAbsent ? '#B91C1C' : '#FEE2E2',
+                        color: isAbsent ? '#FFFFFF' : '#991B1B',
+                        border: isAbsent ? '2px solid #450A0A' : '1px solid #FCA5A5',
+                        cursor: isLocked ? 'default' : 'pointer',
+                      }}
+                    >
+                      {isAbsent ? '✕ अनुपस्थित (लॉक)' : 'अनुपस्थिति'}
+                    </button>
+
+                    {isLocked && (
+                      <button
+                        type="button"
+                        onClick={() => resetStudentStatus(s._id)}
+                        style={{ ...btnSm, background: '#475569', color: '#FFFFFF' }}
+                      >
+                        बदलें
+                      </button>
+                    )}
+
+                    {user.role === 'principal' && isAbsent && (
+                      <button onClick={() => sendWhatsAppAbsent(s)} style={{ ...btnSm, background: '#15803d' }}>
+                        WhatsApp
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </>
       )}
@@ -262,7 +399,6 @@ export default function TeachersAndAttendance({ apiBase, user, initialView = 'at
     </div>
   );
 }
-
 
 const card = {
   background: '#FFFFFF',

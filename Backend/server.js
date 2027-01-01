@@ -352,26 +352,47 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 // -------------------- 6. Dashboard Summary API --------------------
+const getLocalDateStr = (d = new Date()) => {
+  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+};
+
+const normClass = (val = '') =>
+  String(val).toLowerCase().replace(/^class\s*/i, '').replace(/\s+/g, ' ').trim();
+
 app.get('/api/dashboard/summary', async (req, res) => {
   try {
     const { role, classes, teacherId } = req.query;
-    const today = new Date();
-    const todayStr = today.toISOString().slice(0, 10);
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
+    const todayStr = getLocalDateStr();
+    const [, mm, dd] = todayStr.split('-');
+
+    const clsArr =
+      role === 'teacher' && classes
+        ? classes.split(',').map((c) => c.trim()).filter(Boolean)
+        : [];
+    const normClsSet = new Set(clsArr.map(normClass));
 
     const studentFilter = { status: 'Active' };
-    const attFilter = { date: todayStr };
-    if (role === 'teacher' && classes) {
-      const clsArr = classes.split(',').map((c) => c.trim()).filter(Boolean);
+    if (role === 'teacher' && clsArr.length > 0) {
       studentFilter.className = { $in: clsArr };
-      attFilter.className = { $in: clsArr };
     }
 
-    const students = await Student.find(studentFilter);
+    let students = await Student.find(studentFilter);
+    if (role === 'teacher' && normClsSet.size > 0 && students.length === 0) {
+      const allActive = await Student.find({ status: 'Active' });
+      students = allActive.filter((s) => normClsSet.has(normClass(s.className)));
+    }
+
     const teachers = await Teacher.find();
     const todayFees = await FeeRecord.find({ date: todayStr });
-    const todayAttendance = await Attendance.find(attFilter);
+
+    let todayAttendance = await Attendance.find({ date: todayStr });
+    if (role === 'teacher' && normClsSet.size > 0) {
+      todayAttendance = todayAttendance.filter((att) =>
+        normClsSet.has(normClass(att.className))
+      );
+    }
+
     const todayTeacherAtt = await TeacherAttendance.find({ date: todayStr });
     const pendingLeaves = await LeaveRequest.find({ status: 'Pending' });
 
@@ -379,24 +400,39 @@ app.get('/api/dashboard/summary', async (req, res) => {
     const totalFeeSum = students.reduce((sum, s) => sum + (Number(s.totalFee) || 0) + (Number(s.previousDue) || 0), 0);
     const totalPaidSum = students.reduce((sum, s) => sum + (Number(s.paidFee) || 0), 0);
 
+    // Map से deduplicate करें ताकि एक ही student दो बार न गिना जाए
+    const latestStatusByStudent = new Map();
+    todayAttendance.forEach((att) => {
+      (att.records || []).forEach((r) => {
+        const key = String(r.studentId || r.scholarNo || r.name || '');
+        if (!key) return;
+        const statusNorm = String(r.status || '').toLowerCase();
+        latestStatusByStudent.set(key, {
+          status: statusNorm === 'present' ? 'Present' : 'Absent',
+          name: r.name,
+          scholarNo: r.scholarNo,
+          className: att.className,
+          mobile: r.mobile || '',
+        });
+      });
+    });
+
     let presentCount = 0;
     let absentCount = 0;
     const absentStudentsList = [];
 
-    todayAttendance.forEach((att) => {
-      att.records.forEach((r) => {
-        if (r.status === 'Present') {
-          presentCount++;
-        } else {
-          absentCount++;
-          absentStudentsList.push({
-            name: r.name,
-            scholarNo: r.scholarNo,
-            className: att.className,
-            mobile: r.mobile || '',
-          });
-        }
-      });
+    latestStatusByStudent.forEach((item) => {
+      if (item.status === 'Present') {
+        presentCount++;
+      } else {
+        absentCount++;
+        absentStudentsList.push({
+          name: item.name,
+          scholarNo: item.scholarNo,
+          className: item.className,
+          mobile: item.mobile,
+        });
+      }
     });
 
     const uniqueTeacherIds = new Set(todayTeacherAtt.map((t) => String(t.teacherId)));

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect,useMemo, useRef } from 'react';
 import Students from './Students';
 import TeachersAndAttendance from './TeachersAndAttendance';
 import Documents from './Documents';
@@ -137,6 +137,95 @@ export default function App() {
 
   const [notices, setNotices] = useState([]);
   const [newNotice, setNewNotice] = useState({ title: '', message: '' });
+
+  //Notification Triger
+const [newNotif, setNewNotif] = useState({
+  title: '',
+  message: '',
+  category: 'exam',
+  targetRole: 'all',
+});
+
+const [notifOpen, setNotifOpen] = useState(false);
+
+const [manualNotifs, setManualNotifs] = useState(() => {
+  try {
+    return JSON.parse(localStorage.getItem('mgvm_principal_notifications_v1') || '[]');
+  } catch {
+    return [];
+  }
+});
+
+const [readNotifIds, setReadNotifIds] = useState(() => {
+  try {
+    return JSON.parse(localStorage.getItem('mgvm_read_notifs_v1') || '[]');
+  } catch {
+    return [];
+  }
+});
+
+useEffect(() => {
+  const sync = () => {
+    try {
+      setManualNotifs(JSON.parse(localStorage.getItem('mgvm_principal_notifications_v1') || '[]'));
+    } catch {}
+  };
+  window.addEventListener('mgvm_notifications_updated', sync);
+  window.addEventListener('storage', sync);
+  return () => {
+    window.removeEventListener('mgvm_notifications_updated', sync);
+    window.removeEventListener('storage', sync);
+  };
+}, []);
+
+const notificationsList = useMemo(() => {
+  const fromManual = (Array.isArray(manualNotifs) ? manualNotifs : []).map((m, i) => ({
+    id: String(m.id || `manual_${i}`),
+    tag:
+      m.category === 'fee' ? 'फीस' :
+      m.category === 'leave' ? 'छुट्टी' :
+      m.category === 'exam' ? 'परीक्षा' :
+      m.category === 'festival' ? 'त्यौहार' : 'सूचना',
+    title: m.title || 'नया नोटिफिकेशन',
+    message: m.message || '',
+    date: m.date || m.createdAt || '',
+    targetRole: m.targetRole || 'all',
+  }));
+
+  const fromNotices = (Array.isArray(notices) ? notices : []).map((n, i) => ({
+    id: String(n._id || n.id || `notice_${i}`),
+    tag: 'सूचना',
+    title: n.title || 'नई सूचना',
+    message: n.message || n.body || '',
+    date: n.date || n.createdAt || '',
+    targetRole: 'all',
+  }));
+
+  const merged = [...fromManual, ...fromNotices];
+  return merged.filter((item) => {
+    if (user?.role === 'principal') return true;
+    if (user?.role === 'teacher') return item.targetRole !== 'student';
+    return item.targetRole !== 'teacher';
+  });
+}, [manualNotifs, notices, user?.role]);
+
+const unreadCount = notificationsList.filter((n) => !readNotifIds.includes(n.id)).length;
+
+const markNotifRead = (id) => {
+  setReadNotifIds((prev) => {
+    if (prev.includes(id)) return prev;
+    const next = [...prev, id];
+    localStorage.setItem('mgvm_read_notifs_v1', JSON.stringify(next));
+    return next;
+  });
+};
+
+const markAllNotifsRead = () => {
+  const allIds = notificationsList.map((n) => n.id);
+  setReadNotifIds(allIds);
+  localStorage.setItem('mgvm_read_notifs_v1', JSON.stringify(allIds));
+};
+
   const [syllabus, setSyllabus] = useState([]);
   const [sylFilter, setSylFilter] = useState({ className: '5th', medium: 'Hindi' });
   const [allStudents, setAllStudents] = useState([]);
@@ -206,18 +295,26 @@ export default function App() {
   };
 
   const loadDashboard = async () => {
-    if (!user) return;
-    try {
-      const qs = new URLSearchParams({
-        role: user.role,
-        classes: (user.assignedClasses || []).join(','),
-        teacherId: user.id || '',
-      }).toString();
-      const res = await fetch(`${API_BASE}/api/dashboard/summary?${qs}`);
-      const json = await res.json();
-      if (json.success) setSummary(json);
-    } catch (e) {}
-  };
+  if (!user) return;
+  try {
+    const classList =
+      Array.isArray(user.assignedClasses) && user.assignedClasses.length > 0
+        ? user.assignedClasses
+        : user.className
+          ? [user.className]
+          : [];
+    const qs = new URLSearchParams({
+      role: user.role,
+      classes: classList.join(','),
+      teacherId: user.id || '',
+    }).toString();
+    const res = await fetch(`${API_BASE}/api/dashboard/summary?${qs}`, {
+      cache: 'no-store',
+    });
+    const json = await res.json();
+    if (json.success) setSummary(json);
+  } catch (e) {}
+};
 
   const loadPendingFeeList = async () => {
     try {
@@ -227,13 +324,32 @@ export default function App() {
     } catch (e) {}
   };
 
-  const loadNotices = async () => {
+
+   const loadNotices = async () => {
     try {
       const res = await fetch(`${API_BASE}/api/notices`);
       const json = await res.json();
       if (json.success) setNotices(json.data);
     } catch (e) {}
   };
+
+
+  {/* notice only 1 day */}
+  const getISTDateKey = (value) => {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
+    const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+    return ist.toISOString().slice(0, 10);
+  };
+
+  const todayISTKey = getISTDateKey(new Date());
+  const todayNotices = (Array.isArray(notices) ? notices : []).filter((n) => {
+    const rawDate = n?.date || n?.createdAt || n?.updatedAt;
+    if (!rawDate) return false;
+    return getISTDateKey(rawDate) === todayISTKey;
+  });
+
 
   const loadSyllabus = async () => {
     try {
@@ -699,6 +815,134 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
 
           {activeTab === 'dashboard' && (
             <>
+            {/*NOTIFICATION BELL */}
+            <div
+                style={{
+                  position: 'relative',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  background: '#FFFFFF',
+                  border: `1px solid ${COLORS.border}`,
+                  borderRadius: 14,
+                  padding: '10px 14px',
+                  marginBottom: 12,
+                }}
+              >
+                <strong style={{ color: COLORS.navyTop, fontSize: 13 }}>
+                  🔔 नोटिफिकेशन ({unreadCount} नए)
+                </strong>
+
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((p) => !p)}
+                  style={{
+                    position: 'relative',
+                    background: COLORS.navyTop,
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: 10,
+                    padding: '7px 14px',
+                    fontSize: 14,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  🔔
+                  {unreadCount > 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: -6,
+                        right: -6,
+                        minWidth: 20,
+                        height: 20,
+                        padding: '0 5px',
+                        borderRadius: 999,
+                        background: '#EF4444',
+                        color: '#fff',
+                        fontSize: 11,
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 52,
+                      right: 0,
+                      width: 340,
+                      maxWidth: '94vw',
+                      maxHeight: 380,
+                      overflowY: 'auto',
+                      background: '#FFFFFF',
+                      color: COLORS.textDark,
+                      borderRadius: 14,
+                      border: `1px solid ${COLORS.border}`,
+                      boxShadow: '0 14px 32px rgba(15, 39, 71, 0.22)',
+                      zIndex: 1000,
+                      padding: 12,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                      <strong style={{ color: COLORS.navyTop, fontSize: 14 }}>नोटिफिकेशन ({unreadCount} नए)</strong>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllNotifsRead}
+                          style={{ background: 'none', border: 'none', color: COLORS.blue, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          सभी पढ़ें
+                        </button>
+                      )}
+                    </div>
+
+                    {notificationsList.length === 0 ? (
+                      <div style={{ fontSize: 13, color: COLORS.textMuted, padding: '12px 6px', textAlign: 'center' }}>
+                        अभी कोई नोटिफिकेशन नहीं है।
+                      </div>
+                    ) : (
+                      notificationsList.map((item) => {
+                        const isUnread = !readNotifIds.includes(item.id);
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() => {
+                              markNotifRead(item.id);
+                              setNotifOpen(false);
+                              setActiveTab('notices');
+                            }}
+                            style={{
+                              padding: 10,
+                              borderRadius: 10,
+                              marginBottom: 8,
+                              cursor: 'pointer',
+                              background: isUnread ? '#FFFBEB' : '#F8FAFC',
+                              border: `1px solid ${isUnread ? '#F59E0B' : COLORS.border}`,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, marginBottom: 3 }}>
+                              <span style={{ fontSize: 11, fontWeight: 800, color: '#92400E' }}>{item.tag}</span>
+                              {isUnread && <span style={{ fontSize: 10, fontWeight: 800, color: '#DC2626' }}>NEW</span>}
+                            </div>
+                            <div style={{ fontSize: 13, fontWeight: 800, color: COLORS.navyTop }}>{item.title}</div>
+                            <div style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 2 }}>{item.message}</div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div style={{ background: '#FFFFFF', borderRadius: 16, padding: 12, marginBottom: 14, border: `1px solid ${COLORS.border}`, boxShadow: '0 4px 12px rgba(7,59,140,0.06)' }}>
                 <div style={{ fontWeight: 800, color: COLORS.navyTop, marginBottom: 6 }}>🤖 माँ गायत्री का AI Assistant</div>
                 <div style={{ display: 'flex', gap: 8 }}>
@@ -716,6 +960,49 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
                   <div style={{ fontSize: 12, color: COLORS.textMuted }}>पिता: {user.fatherName || '-'}</div>
                 </div>
               </div>
+                
+
+                {/* notice line render */}
+              {todayNotices.length > 0 && (
+  <div
+    onClick={() => setActiveTab('notices')}
+    style={{
+      padding: '10px 14px',
+      marginBottom: 14,
+      borderRadius: 12,
+      background: '#FFFBEB',
+      border: '1px solid #F59E0B',
+      color: '#78350F',
+      fontSize: 13,
+      fontWeight: 600,
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      cursor: 'pointer',
+    }}
+  >
+    {(() => {
+      const raw = todayNotices[0]?.date || todayNotices[0]?.createdAt;
+      const formattedDate = raw
+        ? new Date(raw).toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+          })
+        : '';
+
+      return (
+        <>
+          📢 आज की सूचना{formattedDate ? ` (${formattedDate})` : ''}:{' '}
+          <strong>{todayNotices[0]?.title ? `${todayNotices[0].title} — ` : ''}</strong>
+          {todayNotices[0]?.message || todayNotices[0]?.body || todayNotices[0]?.description || ''}
+        </>
+      );
+    })()}
+  </div>
+)}
+
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
                 <div style={softCard('#FDECEC', '#B91C1C')}><div>पिछला बकाया</div><strong style={{ fontSize: 20 }}>₹{prevDue}</strong></div>
@@ -887,6 +1174,8 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
     );
   }
 
+
+
   // ==================== 3. PRINCIPAL & TEACHER DASHBOARD (मूल लेआउट + सिर्फ़ स्टार्टिंग में प्रोफाइल) ====================
   const menuItems = [
     { id: 'students', label: txt.students, icon: '📝', bg: COLORS.blue, roles: ['principal', 'teacher'] },
@@ -903,15 +1192,28 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
     { id: 'finance', label: txt.finance, icon: '🤖', bg: COLORS.purple, roles: ['principal'] },
     { id: 'extras', label: txt.extras, icon: '🗓️', bg: COLORS.navyTop, roles: ['principal', 'teacher'] },
     { id: 'notices', label: txt.notices, icon: '🔔', bg: COLORS.green, roles: ['principal', 'teacher'] },
-
-    
-
   ].filter((item) => item.roles.includes(user.role));
 
   const profileClassText =
     (Array.isArray(user.assignedClasses) && user.assignedClasses.length > 0
       ? user.assignedClasses.join(', ')
       : user.className) || '';
+
+  const assignedClassList = Array.isArray(user.assignedClasses) && user.assignedClasses.length > 0
+    ? user.assignedClasses.map((c) => String(c).trim().toLowerCase())
+    : user.className
+      ? [String(user.className).trim().toLowerCase()]
+      : [];
+
+  const assignedStudentsCount =
+    typeof students !== 'undefined' && Array.isArray(students)
+      ? students.filter((s) =>
+          assignedClassList.includes(String(s.className ?? s.class ?? '').trim().toLowerCase())
+        ).length
+      : (summary.assignedStudentsCount ?? summary.classStudents ?? 0);
+
+  const teacherTotalStudents =
+    user.role === 'teacher' ? assignedStudentsCount : summary.totalStudents;
 
   return (
     <div style={{ minHeight: '100vh', background: COLORS.bgLight, color: COLORS.textDark, fontFamily: 'system-ui, sans-serif' }}>
@@ -940,11 +1242,132 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
           </div>
         </div>
 
-        {renderThreeLineMenu()}
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 10 }}>
+  <button
+    type="button"
+    onClick={() => setNotifOpen((p) => !p)}
+    title="Notifications"
+    style={{
+      position: 'relative',
+      background: 'transparent',
+      border: 'none',
+      padding: '4px 6px',
+      cursor: 'pointer',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      lineHeight: 1,
+    }}
+  >
+    <span style={{ fontSize: 22, color: '#FFFFFF' }}>🔔</span>
+    {unreadCount > 0 && (
+      <span
+        style={{
+          position: 'absolute',
+          top: -1,
+          right: -1,
+          minWidth: 14,
+          height: 14,
+          padding: '0 3px',
+          borderRadius: 999,
+          background: '#EF4444',
+          color: '#FFFFFF',
+          fontSize: 9,
+          fontWeight: 800,
+          lineHeight: '14px',
+          textAlign: 'center',
+          border: `1.5px solid ${COLORS.navyTop}`,
+          boxSizing: 'border-box',
+        }}
+      >
+        {unreadCount > 99 ? '99+' : unreadCount}
+      </span>
+    )}
+  </button>
+
+  {renderThreeLineMenu()}
+
+  {notifOpen && (
+    <div
+      style={{
+        position: 'absolute',
+        top: 44,
+        right: 0,
+        width: 340,
+        maxWidth: '92vw',
+        maxHeight: 380,
+        overflowY: 'auto',
+        background: '#FFFFFF',
+        color: COLORS.textDark,
+        borderRadius: 14,
+        border: `1px solid ${COLORS.border}`,
+        boxShadow: '0 14px 32px rgba(15, 39, 71, 0.25)',
+        zIndex: 2000,
+        padding: 12,
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <strong style={{ color: COLORS.navyTop, fontSize: 14 }}>
+          नोटिफिकेशन ({unreadCount} नए)
+        </strong>
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            onClick={markAllNotifsRead}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: COLORS.blue,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            सभी पढ़ें
+          </button>
+        )}
+      </div>
+
+      {notificationsList.length === 0 ? (
+        <div style={{ fontSize: 13, color: COLORS.textMuted, padding: '12px 6px', textAlign: 'center' }}>
+          अभी कोई नोटिफिकेशन नहीं है।
+        </div>
+      ) : (
+        notificationsList.map((item) => {
+          const isUnread = !readNotifIds.includes(item.id);
+          return (
+            <div
+              key={item.id}
+              onClick={() => {
+                markNotifRead(item.id);
+                setNotifOpen(false);
+                setActiveTab('notices');
+              }}
+              style={{
+                padding: 10,
+                borderRadius: 10,
+                marginBottom: 8,
+                cursor: 'pointer',
+                background: isUnread ? '#FFFBEB' : '#F8FAFC',
+                border: `1px solid ${isUnread ? '#F59E0B' : COLORS.border}`,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, marginBottom: 3 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, color: '#92400E' }}>{item.tag}</span>
+                {isUnread && <span style={{ fontSize: 10, fontWeight: 800, color: '#DC2626' }}>NEW</span>}
+              </div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: COLORS.navyTop }}>{item.title}</div>
+              <div style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 2 }}>{item.message}</div>
+            </div>
+          );
+        })
+      )}
+    </div>
+  )}
+</div>
       </header>
 
       <main style={{ maxWidth: 1080, margin: '0 auto', padding: 16 }}>
-        {/* AI सर्च बार केवल प्रिंसिपल के लिए (फोटो जैसा) */}
         {user.role === 'principal' && (
           <div style={{ background: '#FFFFFF', borderRadius: 16, padding: 14, marginBottom: 14, border: `1px solid ${COLORS.border}`, boxShadow: '0 4px 12px rgba(7,59,140,0.06)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{ fontSize: 24 }}>🤖</span>
@@ -963,7 +1386,6 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
 
         {activeTab === 'dashboard' && (
           <>
-            {/* स्टार्टिंग में Principal & Teacher दोनों का सेम Profile Card (फ़ोटो + डिटेल्स) */}
             <div
               style={{
                 background: '#FFFFFF',
@@ -1003,8 +1425,54 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
               </div>
             </div>
 
+            {/* teacher dashboard notice */}
+
+
+            {todayNotices.length > 0 && (
+  <div
+    onClick={() => setActiveTab('notices')}
+    style={{
+      padding: '10px 14px',
+      marginBottom: 14,
+      borderRadius: 12,
+      background: '#FFFBEB',
+      border: '1px solid #F59E0B',
+      color: '#78350F',
+      fontSize: 13,
+      fontWeight: 600,
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      cursor: 'pointer',
+    }}
+  >
+    {(() => {
+      const raw = todayNotices[0]?.date || todayNotices[0]?.createdAt;
+      const formattedDate = raw
+        ? new Date(raw).toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+          })
+        : '';
+
+      return (
+        <>
+          📢 आज की सूचना{formattedDate ? ` (${formattedDate})` : ''}:{' '}
+          <strong>{todayNotices[0]?.title ? `${todayNotices[0].title} — ` : ''}</strong>
+          {todayNotices[0]?.message || todayNotices[0]?.body || todayNotices[0]?.description || ''}
+        </>
+      );
+    })()}
+  </div>
+)}
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 18 }}>
-              <div style={softCard('#E8F8F0', '#047857')}><div>{txt.presentToday}</div><strong style={{ fontSize: 22 }}>{summary.todayPresent} / {summary.totalStudents}</strong></div>
+              <div style={softCard('#E8F8F0', '#047857')}>
+                <div>{user.role === 'teacher' ? `Class Present (${profileClassText || 'Assigned'})` : txt.presentToday}</div>
+                <strong style={{ fontSize: 22 }}>{summary?.todayPresent ?? 0} / {summary?.totalStudents?? 0 }</strong>
+              </div>
               <div style={softCard('#FDECEC', '#B91C1C')}><div>{txt.absentToday}</div><strong style={{ fontSize: 22 }}>{summary.todayAbsent}</strong></div>
               <div style={softCard('#E8F1FD', '#1D4ED8')}>
                 <div>{txt.teacherAtt}</div>
@@ -1017,7 +1485,6 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
                 </>
               )}
             </div>
-
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
               {menuItems.map((item) => (
                 <button
@@ -1031,6 +1498,7 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
             </div>
           </>
         )}
+      
 
         {activeTab === 'dueDashboard' && (
           <div style={whiteCard}>
@@ -1316,7 +1784,7 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
         )}
 
         {activeTab === 'students' && <Students apiBase={API_BASE} lang={lang} user={user} />}
-        {(activeTab === 'teachers' || activeTab === 'attendance') && <TeachersAndAttendance apiBase={API_BASE} lang={lang} user={user} initialView={activeTab} />}
+        {(activeTab === 'teachers' || activeTab === 'attendance') && <TeachersAndAttendance apiBase={API_BASE} lang={lang} user={user} initialView={activeTab} onAttendanceSaved={loadDashboard} />}
         {activeTab === 'documents' && <Documents apiBase={API_BASE} lang={lang} user={user} />}
         {activeTab === 'fees' && <Fees apiBase={API_BASE} user={user} />}
 
@@ -1336,23 +1804,148 @@ fetch(`${API_BASE}/api/marksheets?${qsStu}`)
         {activeTab === 'finance' && <FinanceAndAI apiBase={API_BASE} user={user} />}
         {activeTab === 'extras' && <Extras apiBase={API_BASE} user={user} />}
 
-        {activeTab === 'notices' && (
+       {activeTab === 'notices' && (
           <div style={whiteCard}>
             <h3 style={{ color: COLORS.navyTop, marginTop: 0 }}>🔔 {txt.notices}</h3>
             {user.role === 'principal' && (
-              <form onSubmit={async (e) => { e.preventDefault(); await fetch(`${API_BASE}/api/notices`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newNotice) }); setNewNotice({ title: '', message: '' }); loadNotices(); }} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
-                <input placeholder="शीर्षक" value={newNotice.title} onChange={(e) => setNewNotice({ ...newNotice, title: e.target.value })} style={inpLight} />
-                <textarea placeholder="संदेश" value={newNotice.message} onChange={(e) => setNewNotice({ ...newNotice, message: e.target.value })} style={inpLight} />
-                <button type="submit" style={pillBtn(COLORS.blue)}>सेव करें</button>
-              </form>
+              <>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await fetch(`${API_BASE}/api/notices`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ ...newNotice, date: getISTDateKey(new Date()) }),
+                    });
+                    setNewNotice({ title: '', message: '' });
+                    await loadNotices();
+                  }}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}
+                >
+                  <input
+                    placeholder="शीर्षक"
+                    value={newNotice.title}
+                    onChange={(e) => setNewNotice({ ...newNotice, title: e.target.value })}
+                    style={inpLight}
+                  />
+                  <textarea
+                    placeholder="संदेश"
+                    value={newNotice.message}
+                    onChange={(e) => setNewNotice({ ...newNotice, message: e.target.value })}
+                    style={inpLight}
+                  />
+                  <button type="submit" style={pillBtn(COLORS.blue)}>सेव करें</button>
+                </form>
+
+                {/* Notification for Principal */}
+                <div style={{ background: '#F8FAFC', border: `1px solid ${COLORS.border}`, borderRadius: 12, padding: 12, marginBottom: 16 }}>
+                  <h4 style={{ margin: '0 0 8px', color: COLORS.navyTop }}>📣 लाइव नोटिफिकेशन भेजें</h4>
+
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {[
+                      { label: '📝 परीक्षा', category: 'exam', targetRole: 'all', title: 'परीक्षा सूचना', message: 'आगामी परीक्षाएँ शीघ्र प्रारंभ होने वाली हैं। कृपया तैयारी रखें।' },
+                      { label: '💰 किस्त/फीस', category: 'fee', targetRole: 'student', title: 'मासिक फीस किस्त', message: 'इस महीने की किस्त आ गई है। कृपया समय पर फीस जमा करें।' },
+                      { label: '🚫 छुट्टी नियम', category: 'leave', targetRole: 'teacher', title: 'अवकाश निर्देश', message: 'निर्धारित अवधि में छुट्टी स्वीकृत नहीं की जाएगी।' },
+                      { label: '🪔 दीपावली', category: 'festival', targetRole: 'all', title: 'शुभ दीपावली 🪔', message: 'आप सभी को दीपावली की हार्दिक शुभकामनाएँ!' },
+                      { label: '🎄 क्रिसमस', category: 'festival', targetRole: 'all', title: 'मेरी क्रिसमस 🎄', message: 'क्रिसमस डे की हार्दिक शुभकामनाएँ!' },
+                    ].map((t) => (
+                      <button
+                        key={t.label}
+                        type="button"
+                        onClick={() => setNewNotif({ title: t.title, message: t.message, category: t.category, targetRole: t.targetRole })}
+                        style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${COLORS.border}`, background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newNotif.title.trim() || !newNotif.message.trim()) return;
+
+                      const payload = {
+                        ...newNotif,
+                        date: getISTDateKey(new Date()),
+                        createdAt: new Date().toISOString(),
+                      };
+
+                      try {
+                        await fetch(`${API_BASE}/api/notifications`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify(payload),
+                        });
+                      } catch (_) {}
+
+                      const key = 'mgvm_principal_notifications_v1';
+                      const existing = JSON.parse(localStorage.getItem(key) || '[]');
+                      const updated = [{ id: `notif_${Date.now()}`, ...payload }, ...existing];
+                      localStorage.setItem(key, JSON.stringify(updated));
+                      window.dispatchEvent(new Event('mgvm_notifications_updated'));
+
+                      setNewNotif({ title: '', message: '', category: 'exam', targetRole: 'all' });
+                      alert('✅ नोटिफिकेशन भेज दिया गया है!');
+                    }}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                  >
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <select
+                        value={newNotif.targetRole}
+                        onChange={(e) => setNewNotif({ ...newNotif, targetRole: e.target.value })}
+                        style={inpLight}
+                      >
+                        <option value="all">सभी को (Teacher + Parent/Student)</option>
+                        <option value="teacher">केवल Teacher को</option>
+                        <option value="student">केवल Parent / Student को</option>
+                      </select>
+
+                      <select
+                        value={newNotif.category}
+                        onChange={(e) => setNewNotif({ ...newNotif, category: e.target.value })}
+                        style={inpLight}
+                      >
+                        <option value="exam">परीक्षा (Exam)</option>
+                        <option value="fee">फीस / किस्त (Fee)</option>
+                        <option value="leave">छुट्टी नियम (Leave)</option>
+                        <option value="festival">त्यौहार (Festival)</option>
+                        <option value="general">सामान्य (General)</option>
+                      </select>
+                    </div>
+
+                    <input
+                      required
+                      placeholder="नोटिफिकेशन शीर्षक"
+                      value={newNotif.title}
+                      onChange={(e) => setNewNotif({ ...newNotif, title: e.target.value })}
+                      style={inpLight}
+                    />
+                    <textarea
+                      required
+                      placeholder="संदेश लिखें..."
+                      value={newNotif.message}
+                      onChange={(e) => setNewNotif({ ...newNotif, message: e.target.value })}
+                      style={inpLight}
+                    />
+                    <button type="submit" style={pillBtn(COLORS.navyMid)}>नोटिफिकेशन भेजें</button>
+                  </form>
+                </div>
+              </>
             )}
-            {notices.map((n) => (
-              <div key={n._id} style={{ background: '#F8FAFC', border: `1px solid ${COLORS.border}`, padding: 10, borderRadius: 8, marginBottom: 6 }}>
-                <strong>{n.title}</strong> <small>({n.date})</small><p style={{ margin: '4px 0 0' }}>{n.message}</p>
+
+            {notices.map((n, idx) => (
+              <div
+                key={n._id || n.id || idx}
+                style={{ background: '#F8FAFC', border: `1px solid ${COLORS.border}`, padding: 10, borderRadius: 8, marginBottom: 6 }}
+              >
+                <strong>{n.title}</strong> <small>({n.date})</small>
+                <p style={{ margin: '4px 0 0' }}>{n.message}</p>
               </div>
             ))}
           </div>
         )}
+
 
         {activeTab === 'academic' && (
           <div style={whiteCard}>
