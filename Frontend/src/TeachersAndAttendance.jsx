@@ -5,6 +5,26 @@ const getISTDateStr = (d = new Date()) => {
   return ist.toISOString().slice(0, 10);
 };
 
+const ATT_HISTORY_KEY = 'mgvm_student_attendance_history_v1';
+
+const normalizeDobInput = (val = '') => {
+  const s = String(val).trim();
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+  const ymd = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (ymd) return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}/${ymd[1]}`;
+  return s;
+};
+
+const dobToInputDate = (val = '') => {
+  const s = String(val).trim();
+  const ymd = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  return '';
+};
+
 export default function TeachersAndAttendance({
   apiBase,
   user,
@@ -15,7 +35,14 @@ export default function TeachersAndAttendance({
   const [teachers, setTeachers] = useState([]);
   const [leaves, setLeaves] = useState([]);
   const [editingTeacherId, setEditingTeacherId] = useState(null);
-  const [newTeacher, setNewTeacher] = useState({ name: '', mobile: '', password: '', salary: '', assignedClasses: '' });
+  const [newTeacher, setNewTeacher] = useState({
+    name: '',
+    mobile: '',
+    dob: '',
+    password: '',
+    salary: '',
+    assignedClasses: '',
+  });
   const [leaveForm, setLeaveForm] = useState({ fromDate: '', toDate: '', reason: '' });
 
   const allowedClasses = user.role === 'teacher' && user.assignedClasses?.length
@@ -28,6 +55,14 @@ export default function TeachersAndAttendance({
   const [attMap, setAttMap] = useState({});
   const [savedNotice, setSavedNotice] = useState('');
   const [savingAtt, setSavingAtt] = useState(false);
+
+  const [attHistory, setAttHistory] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(ATT_HISTORY_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -53,6 +88,41 @@ export default function TeachersAndAttendance({
     } catch (e) {}
   };
 
+  const loadAttendanceHistory = async (cls = attClass) => {
+    try {
+      const res = await fetch(`${apiBase}/api/attendance/history?className=${encodeURIComponent(cls)}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+          const normalized = json.data.map((row) => {
+            const recs = Array.isArray(row.records) ? row.records : [];
+            const present = row.presentCount ?? recs.filter((r) => r.status === 'Present').length;
+            const absent = row.absentCount ?? recs.filter((r) => r.status === 'Absent').length;
+            return {
+              id: row._id || `${row.date}_${row.className}`,
+              date: row.date,
+              className: row.className || cls,
+              presentCount: present,
+              absentCount: absent,
+              totalCount: row.totalCount ?? recs.length,
+              records: recs,
+            };
+          });
+          setAttHistory(normalized);
+          localStorage.setItem(ATT_HISTORY_KEY, JSON.stringify(normalized));
+          return;
+        }
+      }
+    } catch (e) {}
+
+    try {
+      const local = JSON.parse(localStorage.getItem(ATT_HISTORY_KEY) || '[]');
+      setAttHistory(Array.isArray(local) ? local : []);
+    } catch {
+      setAttHistory([]);
+    }
+  };
+
   const loadClassStudents = async () => {
     const res = await fetch(`${apiBase}/api/students?className=${encodeURIComponent(attClass)}`);
     const json = await res.json();
@@ -71,6 +141,7 @@ export default function TeachersAndAttendance({
     if (view === 'attendance') {
       setSavedNotice('');
       loadClassStudents();
+      loadAttendanceHistory(attClass);
     }
   }, [view, attClass]);
 
@@ -78,6 +149,7 @@ export default function TeachersAndAttendance({
     e.preventDefault();
     const payload = {
       ...newTeacher,
+      dob: normalizeDobInput(newTeacher.dob),
       salary: Number(newTeacher.salary) || 0,
       assignedClasses: newTeacher.assignedClasses.split(',').map((c) => c.trim()).filter(Boolean),
     };
@@ -85,13 +157,20 @@ export default function TeachersAndAttendance({
     const method = editingTeacherId ? 'PUT' : 'POST';
     await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     setEditingTeacherId(null);
-    setNewTeacher({ name: '', mobile: '', password: '', salary: '', assignedClasses: '' });
+    setNewTeacher({ name: '', mobile: '', dob: '', password: '', salary: '', assignedClasses: '' });
     loadTeachersAndLeaves();
   };
 
   const handleEditTeacher = (t) => {
     setEditingTeacherId(t._id);
-    setNewTeacher({ name: t.name, mobile: t.mobile, password: '', salary: t.salary, assignedClasses: (t.assignedClasses || []).join(', ') });
+    setNewTeacher({
+      name: t.name,
+      mobile: t.mobile,
+      dob: dobToInputDate(t.dob),
+      password: '',
+      salary: t.salary,
+      assignedClasses: (t.assignedClasses || []).join(', '),
+    });
   };
 
   const handleDeleteTeacher = async (id) => {
@@ -183,6 +262,24 @@ export default function TeachersAndAttendance({
       });
       const json = await res.json();
 
+      const entry = {
+        id: `${attDate}_${attClass}`,
+        date: attDate,
+        className: attClass,
+        presentCount: presentTotal,
+        absentCount: absentTotal,
+        totalCount: records.length,
+        savedAt: new Date().toISOString(),
+        records,
+      };
+
+      setAttHistory((prev) => {
+        const filtered = prev.filter((item) => !(item.date === attDate && item.className === attClass));
+        const next = [entry, ...filtered].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        localStorage.setItem(ATT_HISTORY_KEY, JSON.stringify(next));
+        return next;
+      });
+
       if (onAttendanceSaved) {
         await onAttendanceSaved();
       }
@@ -203,6 +300,10 @@ export default function TeachersAndAttendance({
 
   const presentCount = Object.values(attMap).filter((v) => v === 'Present').length;
   const absentCount = Object.values(attMap).filter((v) => v === 'Absent').length;
+
+  const visibleHistory = attHistory
+    .filter((h) => !attClass || h.className === attClass)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -335,6 +436,43 @@ export default function TeachersAndAttendance({
                 </div>
               );
             })}
+
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #D8E2F0' }}>
+              <h4 style={{ margin: '0 0 10px', color: '#0F172A' }}>
+                🗂️ हाजिरी हिस्ट्री — {attClass} (तारीख़वार रिकॉर्ड)
+              </h4>
+              {visibleHistory.length === 0 ? (
+                <div style={{ fontSize: 13, color: '#64748B' }}>अभी कोई तारीख़वार हिस्ट्री सेव नहीं है।</div>
+              ) : (
+                visibleHistory.map((h) => (
+                  <div
+                    key={h.id || `${h.date}_${h.className}`}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      padding: '10px 12px',
+                      background: '#F8FAFC',
+                      border: '1px solid #D8E2F0',
+                      borderRadius: 8,
+                      marginBottom: 6,
+                      fontSize: 13,
+                    }}
+                  >
+                    <div>
+                      <strong>📅 {h.date}</strong> — कक्षा {h.className}
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, fontWeight: 700 }}>
+                      <span style={{ color: '#15803D' }}>उपस्थित: {h.presentCount}</span>
+                      <span style={{ color: '#B91C1C' }}>अनुपस्थित: {h.absentCount}</span>
+                      <span style={{ color: '#334155' }}>कुल: {h.totalCount}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </>
       )}
@@ -344,18 +482,45 @@ export default function TeachersAndAttendance({
           {user.role === 'principal' && (
             <div style={card}>
               <h3 style={{ marginTop: 0 }}>{editingTeacherId ? '✏️ टीचर एडिट करें' : '👩‍🏫 नया टीचर जोड़ें'}</h3>
-              <form onSubmit={handleSaveTeacher} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
-                <input required placeholder="नाम" value={newTeacher.name} onChange={(e) => setNewTeacher({ ...newTeacher, name: e.target.value })} style={inp} />
-                <input required placeholder="मोबाइल" value={newTeacher.mobile} onChange={(e) => setNewTeacher({ ...newTeacher, mobile: e.target.value })} style={inp} />
-                <input type="password" required={!editingTeacherId} placeholder="पासवर्ड" value={newTeacher.password} onChange={(e) => setNewTeacher({ ...newTeacher, password: e.target.value })} style={inp} />
-                <input placeholder="वेतन (₹)" value={newTeacher.salary} onChange={(e) => setNewTeacher({ ...newTeacher, salary: e.target.value })} style={inp} />
-                <input placeholder="कक्षाएँ (जैसे: 1st, 2nd)" value={newTeacher.assignedClasses} onChange={(e) => setNewTeacher({ ...newTeacher, assignedClasses: e.target.value })} style={inp} />
+              <form onSubmit={handleSaveTeacher} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, alignItems: 'end' }}>
+                <label style={fieldLabel}>
+                  नाम
+                  <input required placeholder="नाम" value={newTeacher.name} onChange={(e) => setNewTeacher({ ...newTeacher, name: e.target.value })} style={inp} />
+                </label>
+                <label style={fieldLabel}>
+                  मोबाइल
+                  <input required placeholder="मोबाइल" value={newTeacher.mobile} onChange={(e) => setNewTeacher({ ...newTeacher, mobile: e.target.value })} style={inp} />
+                </label>
+                <label style={fieldLabel}>
+                  जन्म तिथि (DOB)
+                  <input
+                    type="date"
+                    max={getISTDateStr()}
+                    value={newTeacher.dob}
+                    onChange={(e) => setNewTeacher({ ...newTeacher, dob: e.target.value })}
+                    style={inp}
+                  />
+                </label>
+                <label style={fieldLabel}>
+                  पासवर्ड
+                  <input type="password" required={!editingTeacherId} placeholder="पासवर्ड" value={newTeacher.password} onChange={(e) => setNewTeacher({ ...newTeacher, password: e.target.value })} style={inp} />
+                </label>
+                <label style={fieldLabel}>
+                  वेतन (₹)
+                  <input placeholder="वेतन (₹)" value={newTeacher.salary} onChange={(e) => setNewTeacher({ ...newTeacher, salary: e.target.value })} style={inp} />
+                </label>
+                <label style={fieldLabel}>
+                  कक्षाएँ
+                  <input placeholder="कक्षाएँ (जैसे: 1st, 2nd)" value={newTeacher.assignedClasses} onChange={(e) => setNewTeacher({ ...newTeacher, assignedClasses: e.target.value })} style={inp} />
+                </label>
                 <button type="submit" style={{ ...btn, background: '#2563eb' }}>{editingTeacherId ? 'अपडेट करें' : 'टीचर जोड़ें'}</button>
               </form>
               <div style={{ marginTop: 12 }}>
                 {teachers.map((t) => (
                   <div key={t._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 8, background: '#F8FAFC', border: '1px solid #D8E2F0', color: '#0F172A', borderRadius: 6, marginBottom: 4 }}>
-                    <span style={{ fontSize: 13 }}><strong>{t.name}</strong> | 📞 {t.mobile} | कक्षाएँ: {(t.assignedClasses || []).join(', ')} | ₹{t.salary}</span>
+                    <span style={{ fontSize: 13 }}>
+                      <strong>{t.name}</strong> | 📞 {t.mobile} | 🎂 DOB: {t.dob || '-'} | कक्षाएँ: {(t.assignedClasses || []).join(', ')} | ₹{t.salary}
+                    </span>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button onClick={() => handleEditTeacher(t)} style={{ ...btnSm, background: '#2563eb' }}>Edit</button>
                       <button onClick={() => handleDeleteTeacher(t._id)} style={{ ...btnSm, background: '#dc2626' }}>Delete</button>
@@ -407,6 +572,14 @@ const card = {
   padding: 16,
   border: '1px solid #D8E2F0',
   boxShadow: '0 4px 14px rgba(7,59,140,0.06)',
+};
+const fieldLabel = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 4,
+  fontSize: 12,
+  fontWeight: 700,
+  color: '#334155',
 };
 const inp = {
   padding: '9px 11px',

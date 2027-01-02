@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 
+import { parseExcelDOB, formatDOB_DDMMYYYY } from './appTheme';
+
 export default function Students({ apiBase, lang, user }) {
   const [students, setStudents] = useState([]);
   const [search, setSearch] = useState('');
@@ -79,7 +81,13 @@ export default function Students({ apiBase, lang, user }) {
     setEditingId(s._id);
     setForm({
       scholarNo: s.scholarNo || '', name: s.name || '', fatherName: s.fatherName || '', motherName: s.motherName || '',
-      dob: s.dob || '', mobile: s.mobile || '', className: s.className || '1st', medium: s.medium || 'Hindi',
+      dob: (() => {
+        const raw = String(s.dob || '').trim();
+        const dmy = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+        if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+        return raw.slice(0, 10);
+      })(),
+      mobile: s.mobile || '', className: s.className || '1st', medium: s.medium || 'Hindi',
       samagraId: s.samagraId || '', aadhaarNo: s.aadhaarNo || '', penNo: s.penNo || '', apaarId: s.apaarId || '',
       previousDue: s.previousDue || 0, totalFee: s.totalFee || 0, photo: s.photo || '',
     });
@@ -92,73 +100,101 @@ export default function Students({ apiBase, lang, user }) {
     loadStudents();
   };
 
- const handleExcelUpload = (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+  const handleExcelUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
 
-  const reader = new FileReader();
-  reader.onload = async (evt) => {
-    try {
-      const wb = XLSX.read(evt.target.result, { type: 'binary' });
-      // 'Students List' शीट चुनें, वरना पहली शीट
-      const sheetName = wb.SheetNames.includes('Students List') ? 'Students List' : wb.SheetNames[0];
-      const ws = wb.Sheets[sheetName];
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      try {
+        const wb = XLSX.read(evt.target.result, { type: 'binary', cellDates: false });
+        const sheetName = wb.SheetNames.includes('Students List') ? 'Students List' : wb.SheetNames[0];
+        const ws = wb.Sheets[sheetName];
 
-      // पूरी शीट को Array के रूप में पढ़ें ताकि असली हेडर लाइन ढूँढ सकें
-      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-      // वह लाइन ढूँढें जिसमें 'Student Name' या 'S.No.' लिखा हो
-      const headerRowIndex = matrix.findIndex((row) =>
-        row.some((cell) => {
-          const text = String(cell || '').trim().toLowerCase();
-          return text === 'student name' || text === 's.no.' || text === 'छात्र का नाम';
-        })
-      );
+        const headerRowIndex = matrix.findIndex((row) =>
+          row.some((cell) => {
+            const text = String(cell || '').trim().toLowerCase();
+            return text === 'student name' || text === 's.no.' || text === 'छात्र का नाम';
+          })
+        );
 
-      if (headerRowIndex === -1) {
-        alert('Excel में "Student Name" या "S.No." वाली हेडर लाइन नहीं मिली!');
-        return;
-      }
+        if (headerRowIndex === -1) {
+          alert('Excel में "Student Name" या "S.No." वाली हेडर लाइन नहीं मिली!');
+          return;
+        }
 
-      const headers = matrix[headerRowIndex].map((h) => String(h || '').trim());
-      const rows = matrix
-        .slice(headerRowIndex + 1)
-        .filter((r) => r.some((cell) => String(cell || '').trim() !== ''))
-        .map((r) => {
-          const obj = {};
-          headers.forEach((h, idx) => {
-            if (h) obj[h] = r[idx] !== undefined ? String(r[idx]).trim() : '';
+        const headers = matrix[headerRowIndex].map((h) => String(h || '').trim());
+        const dobHeaderKeys = [
+          'dob', 'date of birth', 'birthdate', 'birth date',
+          'd.o.b', 'd.o.b.', 'd ob', 'janm tithi', 'जन्म तिथि', 'जन्म दिनांक',
+        ];
+
+        const rows = matrix
+          .slice(headerRowIndex + 1)
+          .filter((r) => r.some((cell) => String(cell || '').trim() !== ''))
+          .map((r) => {
+            const obj = {};
+            headers.forEach((h, idx) => {
+              if (!h) return;
+              const normHeader = h.toLowerCase().replace(/\s+/g, ' ').trim();
+              const rawVal = r[idx] !== undefined ? r[idx] : '';
+
+              if (dobHeaderKeys.includes(normHeader)) {
+                const isoDob = parseExcelDOB(rawVal);
+                const formattedDob = isoDob ? formatDOB_DDMMYYYY(isoDob) : String(rawVal).trim();
+                obj[h] = formattedDob;
+                obj.dob = formattedDob;
+              } else {
+                obj[h] = String(rawVal).trim();
+              }
+            });
+            return obj;
           });
-          return obj;
+
+        const res = await fetch(`${apiBase}/api/students/bulk-import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rows }),
         });
 
-      const res = await fetch(`${apiBase}/api/students/bulk-import`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows }),
-      });
-
-      const json = await res.json();
-      if (json.success) {
-        alert(
-          `✅ Excel अपलोड सफल!\nकुल नए छात्र जोड़े गए: ${json.added}\nअपडेट/मर्ज हुए: ${json.updated || json.merged || 0}`
-        );
-        loadStudents();
-      } else {
-        alert('❌ अपलोड एरर: ' + (json.message || 'अज्ञात त्रुटि'));
+        const json = await res.json();
+        if (json.success) {
+          alert(
+            `✅ Excel अपलोड सफल!\nकुल नए छात्र जोड़े गए: ${json.added}\nअपडेट/मर्ज हुए: ${json.updated || json.merged || 0}`
+          );
+          loadStudents();
+        } else {
+          alert('❌ अपलोड एरर: ' + (json.message || 'अज्ञात त्रुटि'));
+        }
+      } catch (err) {
+        alert('Excel पढ़ने में त्रुटि: ' + err.message);
+      } finally {
+        e.target.value = '';
       }
-    } catch (err) {
-      alert('Excel पढ़ने में त्रुटि: ' + err.message);
-    } finally {
-      e.target.value = '';
-    }
+    };
+    reader.readAsBinaryString(file);
   };
-  reader.readAsBinaryString(file);
-};
 
   const downloadTemplate = () => {
-    const ws = XLSX.utils.json_to_sheet([{ 'Scholar No': '101', 'Student Name': 'Rahul', 'Father Name': 'Rajesh', 'Mother Name': 'Sunita', DOB: '2015-08-15', Mobile: '9876543210', Class: '5th', 'Samagra ID': '123456789', PEN: '1122334455', 'APAAR ID': '998877665544' }]);
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Students'); XLSX.writeFile(wb, 'MGVM_UDISE_Template.xlsx');
+    const ws = XLSX.utils.json_to_sheet([
+      {
+        'Scholar No': '101',
+        'Student Name': 'Rahul',
+        'Father Name': 'Rajesh',
+        'Mother Name': 'Sunita',
+        DOB: '15/08/2015',
+        Mobile: '9876543210',
+        Class: '5th',
+        'Samagra ID': '123456789',
+        PEN: '1122334455',
+        'APAAR ID': '998877665544',
+      },
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Students');
+    XLSX.writeFile(wb, 'MGVM_UDISE_Template.xlsx');
   };
 
   return (
@@ -217,15 +253,36 @@ export default function Students({ apiBase, lang, user }) {
         </div>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={{ background: '#f1f5f9', textAlign: 'left' }}><th style={th}>स्कॉलर नं.</th><th style={th}>नाम</th><th style={th}>पिता का नाम</th><th style={th}>कक्षा</th><th style={th}>मोबाइल</th><th style={th}>बकाया</th><th style={th}>एक्शन</th></tr></thead>
+            <thead>
+              <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                <th style={th}>स्कॉलर नं.</th>
+                <th style={th}>नाम</th>
+                <th style={th}>पिता का नाम</th>
+                <th style={th}>DOB</th>
+                <th style={th}>कक्षा</th>
+                <th style={th}>मोबाइल</th>
+                <th style={th}>बकाया</th>
+                <th style={th}>एक्शन</th>
+              </tr>
+            </thead>
             <tbody>
               {students.map((s) => {
                 const due = (Number(s.totalFee) || 0) + (Number(s.previousDue) || 0) - (Number(s.paidFee) || 0);
                 return (
                   <tr key={s._id} style={{ borderBottom: '1px solid #334155' }}>
-                    <td style={td}>{s.scholarNo}</td><td style={td}>{s.name}</td><td style={td}>{s.fatherName}</td><td style={td}>{s.className}</td><td style={td}>{s.mobile}</td>
+                    <td style={td}>{s.scholarNo}</td>
+                    <td style={td}>{s.name}</td>
+                    <td style={td}>{s.fatherName}</td>
+                    <td style={td}>{formatDOB_DDMMYYYY(s.dob)}</td>
+                    <td style={td}>{s.className}</td>
+                    <td style={td}>{s.mobile}</td>
                     <td style={{ ...td, color: due > 0 ? '#f87171' : '#34d399', fontWeight: 700 }}>₹{due}</td>
-                    <td style={td}><button onClick={() => handleEdit(s)} style={{ ...btnSm, background: '#2563eb' }}>Edit</button> {user.role === 'principal' && <button onClick={() => handleDelete(s._id)} style={{ ...btnSm, background: '#dc2626' }}>Delete</button>}</td>
+                    <td style={td}>
+                      <button onClick={() => handleEdit(s)} style={{ ...btnSm, background: '#2563eb' }}>Edit</button>{' '}
+                      {user.role === 'principal' && (
+                        <button onClick={() => handleDelete(s._id)} style={{ ...btnSm, background: '#dc2626' }}>Delete</button>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -236,7 +293,6 @@ export default function Students({ apiBase, lang, user }) {
     </div>
   );
 }
-
 
 const card = { background: '#ffffff', color: '#0f172a', borderRadius: 12, padding: 16, border: '1px solid #cbd5e1', boxShadow: '0 2px 6px rgba(0,0,0,0.04)' };
 const inp = { padding: '9px 11px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', width: '100%', boxSizing: 'border-box' };
