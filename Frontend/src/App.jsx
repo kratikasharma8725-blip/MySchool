@@ -243,87 +243,89 @@ const [studentBirthdays, setStudentBirthdays] = useState([]);
   });
 };
 
-  const loadDashboard = async () => {
-  if (!user) return;
-  try {
-    const classList =
-      Array.isArray(user.assignedClasses) && user.assignedClasses.length > 0
-        ? user.assignedClasses
-        : user.className
-          ? [user.className]
-          : [];
-    const qs = new URLSearchParams({
-      role: user.role,
-      classes: classList.join(','),
-      teacherId: user.id || '',
-    }).toString();
+const loadDashboard = async () => {
+    if (!user) return;
+    try {
+      const classList =
+        Array.isArray(user.assignedClasses) && user.assignedClasses.length > 0
+          ? user.assignedClasses
+          : user.className
+            ? [user.className]
+            : [];
+      const qs = new URLSearchParams({
+        role: user.role,
+        classes: classList.join(','),
+        teacherId: user.id || '',
+      }).toString();
 
-    const audience =
-      user.role === 'teacher' ? 'Teachers' : user.role === 'principal' ? 'All' : 'Parents';
+      const audience =
+        user.role === 'teacher' ? 'Teachers' : user.role === 'principal' ? 'All' : 'Parents';
 
-    const noticeQs = new URLSearchParams({
-      sinceHours: '24',
-      audience,
-    }).toString();
+      const noticeQs = new URLSearchParams({
+        audience,
+      }).toString();
 
-    const [res, bRes, nRes] = await Promise.all([
-      fetch(`${API_BASE}/api/dashboard/summary?${qs}`, { cache: 'no-store' }),
-      fetch(`${API_BASE}/api/birthdays/today`, { cache: 'no-store' }).catch(() => null),
-      fetch(`${API_BASE}/api/notices?${noticeQs}`, { cache: 'no-store' }).catch(() => null),
-    ]);
+      const [res, bRes, nRes] = await Promise.all([
+        fetch(`${API_BASE}/api/dashboard/summary?${qs}`, { cache: 'no-store' }),
+        fetch(`${API_BASE}/api/birthdays/today`, { cache: 'no-store' }).catch(() => null),
+        fetch(`${API_BASE}/api/notices?${noticeQs}`, { cache: 'no-store' }).catch(() => null),
+      ]);
 
-    const json = await res.json();
-    if (json.success) setSummary(json);
+      const json = await res.json();
+      if (json.success) setSummary(json);
 
-    if (bRes && bRes.ok) {
-      const bJson = await bRes.json();
-      if (bJson.success) {
-        const allStudents = bJson.students || [];
-        const normClass = (v = '') =>
-          String(v).toLowerCase().replace(/^class\s*/i, '').replace(/\s+/g, ' ').trim();
-        const teacherClsSet = new Set(classList.map(normClass).filter(Boolean));
+      if (bRes && bRes.ok) {
+        const bJson = await bRes.json();
+        if (bJson.success) {
+          const allStudents = bJson.students || [];
+          const normClass = (v = '') =>
+            String(v).toLowerCase().replace(/^class\s*/i, '').replace(/\s+/g, ' ').trim();
+          const teacherClsSet = new Set(classList.map(normClass).filter(Boolean));
 
-        const matchedStudents =
-          user.role === 'teacher' && teacherClsSet.size > 0
-            ? allStudents.filter((s) => teacherClsSet.has(normClass(s.className)))
-            : allStudents;
+          const matchedStudents =
+            user.role === 'teacher' && teacherClsSet.size > 0
+              ? allStudents.filter((s) => teacherClsSet.has(normClass(s.className)))
+              : allStudents;
 
-        const uniqueTeachers = dedupeBirthdays(
-          (bJson.teachers || []).map((t) => ({ ...t, personType: 'teacher' }))
-        );
-        const uniqueStudents = dedupeBirthdays(
-          (matchedStudents.length ? matchedStudents : allStudents).map((s) => ({
-            ...s,
-            personType: 'student',
-          }))
-        );
-        const uniqueCombined = dedupeBirthdays([
-          ...uniqueTeachers,
-          ...uniqueStudents,
-          ...(bJson.data || []),
-        ]);
+          const uniqueTeachers = dedupeBirthdays(
+            (bJson.teachers || []).map((t) => ({ ...t, personType: 'teacher' }))
+          );
+          const uniqueStudents = dedupeBirthdays(
+            (matchedStudents.length ? matchedStudents : allStudents).map((s) => ({
+              ...s,
+              personType: 'student',
+            }))
+          );
+          const uniqueCombined = dedupeBirthdays([
+            ...uniqueTeachers,
+            ...uniqueStudents,
+            ...(bJson.data || []),
+          ]);
 
-        setTodayBirthdays(uniqueCombined);
-        setPrincipalBirthday(bJson.principalBirthday || null);
-        setTeacherBirthdays(uniqueTeachers);
-        setStudentBirthdays(uniqueStudents);
+          setTodayBirthdays(uniqueCombined);
+          setPrincipalBirthday(bJson.principalBirthday || null);
+          setTeacherBirthdays(uniqueTeachers);
+          setStudentBirthdays(uniqueStudents);
+        }
       }
-    }
 
-    if (nRes && nRes.ok) {
-      const nJson = await nRes.json();
-      const raw = Array.isArray(nJson?.data) ? nJson.data : [];
-      const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+      if (nRes && nRes.ok) {
+        const nJson = await nRes.json();
+        const raw = Array.isArray(nJson?.data) ? nJson.data : [];
+        const seen = new Set();
+        const uniqueAll = raw.filter((n) => {
+          const idKey = n?._id || n?.id ? String(n._id || n.id) : '';
+          const textKey = `${(n?.title || '').trim().toLowerCase()}|${(n?.message || n?.body || '').trim().toLowerCase()}`;
+          if ((idKey && seen.has(idKey)) || seen.has(textKey)) return false;
+          if (idKey) seen.add(idKey);
+          seen.add(textKey);
+          return true;
+        });
 
-      const recent = raw.filter((n) => {
-        const ts = n?.createdAt ? new Date(n.createdAt).getTime() : Date.now();
-        return Number.isNaN(ts) || ts >= cutoff24h;
-      });
-
-      setNotices(recent);
-    }
-  } catch (e) {}
-};
+        setNotices(uniqueAll);
+      }
+    } catch (e) {}
+  };
 
   const loadPendingFeeList = async () => {
     try {
@@ -337,16 +339,18 @@ const loadNotices = async () => {
   try {
     const audience =
       user?.role === 'teacher' ? 'Teachers' : user?.role === 'principal' ? 'All' : 'Parents';
-    const qs = new URLSearchParams({ sinceHours: '24', audience }).toString();
+    const qs = new URLSearchParams({ audience }).toString();
     const res = await fetch(`${API_BASE}/api/notices?${qs}`, { cache: 'no-store' });
     const json = await res.json();
     if (json.success) {
       const raw = Array.isArray(json.data) ? json.data : [];
       const seen = new Set();
-      const uniqueNotices = raw.filter((n, i) => {
-        const key = String(n?._id || n?.id || `${n?.title || ''}-${n?.message || n?.body || ''}-${i}`);
-        if (seen.has(key)) return false;
-        seen.add(key);
+      const uniqueNotices = raw.filter((n) => {
+        const idKey = n?._id || n?.id ? String(n._id || n.id) : '';
+        const textKey = `${(n?.title || '').trim().toLowerCase()}|${(n?.message || n?.body || '').trim().toLowerCase()}`;
+        if ((idKey && seen.has(idKey)) || seen.has(textKey)) return false;
+        if (idKey) seen.add(idKey);
+        seen.add(textKey);
         return true;
       });
       setNotices(uniqueNotices);
@@ -354,8 +358,65 @@ const loadNotices = async () => {
   } catch (e) {}
 };
 
+  const [dismissedNoticeIds, setDismissedNoticeIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('mgvm_dismissed_notices') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showNoticeHistory, setShowNoticeHistory] = useState(true);
+
+  const getNoticeId = (n, idx = 0) =>
+    String(
+      n?._id ||
+        n?.id ||
+        `${(n?.title || '').trim()}|${(n?.message || n?.body || '').trim()}|${n?.createdAt || n?.date || idx}`
+    );
+
+  const dedupeNotices = (list = []) => {
+    const seen = new Set();
+    return (Array.isArray(list) ? list : []).filter((n, idx) => {
+      const id = getNoticeId(n, idx);
+      const textKey = `${(n?.title || '').trim().toLowerCase()}|${(n?.message || n?.body || '').trim().toLowerCase()}`;
+      if (seen.has(id) || seen.has(textKey)) return false;
+      seen.add(id);
+      seen.add(textKey);
+      return true;
+    });
+  };
+
+  const dismissNoticeFromDashboard = (notice, idx = 0) => {
+    const id = getNoticeId(notice, idx);
+    setDismissedNoticeIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      try {
+        localStorage.setItem('mgvm_dismissed_notices', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const restoreDashboardNotices = () => {
+    setDismissedNoticeIds([]);
+    try {
+      localStorage.removeItem('mgvm_dismissed_notices');
+    } catch {}
+  };
+
+  const dismissedSet = new Set(dismissedNoticeIds);
+  const noticeHistoryList = dedupeNotices(notices);
+
+  const dashboardNotices = noticeHistoryList.filter((n, idx) => {
+    const id = getNoticeId(n, idx);
+    if (user?.role === 'principal' && dismissedSet.has(id)) return false;
+    return true;
+  });
+
   const todayISTKey = getISTDateKey(new Date());
-  const todayNotices = (Array.isArray(notices) ? notices : []).filter((n) => {
+  const todayNotices = dashboardNotices.filter((n) => {
     const rawDate = n?.date || n?.createdAt || n?.updatedAt;
     if (!rawDate) return false;
     return getISTDateKey(rawDate) === todayISTKey;
@@ -932,7 +993,7 @@ const loadNotices = async () => {
             gap: 6,
           }}
         >
-          {regularItems.map((n, idx) => {
+         {regularItems.map((n, idx) => {
             const raw = n?.date || n?.createdAt;
             const formattedDate = raw
               ? new Date(raw).toLocaleDateString('en-IN', {
@@ -944,10 +1005,45 @@ const loadNotices = async () => {
               : '';
 
             return (
-              <div key={n._id || n.id || `notice-${idx}`}>
-                📢 आज की सूचना{formattedDate ? ` (${formattedDate})` : ''}:{' '}
-                <strong>{n?.title ? `${n.title} — ` : ''}</strong>
-                {n?.message || n?.body || n?.description || ''}
+              <div
+                key={n._id || n.id || `notice-${idx}`}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  marginBottom: 6,
+                }}
+              >
+                <div>
+                  📢 आज की सूचना{formattedDate ? ` (${formattedDate})` : ''}:{' '}
+                  <strong>{n?.title ? `${n.title} — ` : ''}</strong>
+                  {n?.message || n?.body || n?.description || ''}
+                </div>
+
+                {user?.role === 'principal' && (
+                  <button
+                    type="button"
+                    onClick={() => dismissNoticeFromDashboard(n, idx)}
+                    style={{
+                      background: '#FEE2E2',
+                      color: '#991B1B',
+                      border: '1px solid #FCA5A5',
+                      borderRadius: 6,
+                      padding: '4px 9px',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    हटाएँ
+                  </button>
+                )}
               </div>
             );
           })}
