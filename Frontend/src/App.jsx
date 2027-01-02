@@ -333,14 +333,24 @@ const [studentBirthdays, setStudentBirthdays] = useState([]);
     } catch (e) {}
   };
 
-  const loadNotices = async () => {
+const loadNotices = async () => {
   try {
     const audience =
       user?.role === 'teacher' ? 'Teachers' : user?.role === 'principal' ? 'All' : 'Parents';
     const qs = new URLSearchParams({ sinceHours: '24', audience }).toString();
     const res = await fetch(`${API_BASE}/api/notices?${qs}`, { cache: 'no-store' });
     const json = await res.json();
-    if (json.success) setNotices(json.data || []);
+    if (json.success) {
+      const raw = Array.isArray(json.data) ? json.data : [];
+      const seen = new Set();
+      const uniqueNotices = raw.filter((n, i) => {
+        const key = String(n?._id || n?.id || `${n?.title || ''}-${n?.message || n?.body || ''}-${i}`);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      setNotices(uniqueNotices);
+    }
   } catch (e) {}
 };
 
