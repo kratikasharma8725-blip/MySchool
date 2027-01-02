@@ -35,7 +35,10 @@ export default function PrincipalTeacherTabs({
   syllabus,
   dismissedNoticeIds = [],
   onRestoreDashboardNotices,
+  onDismissDashboardNotice,
 }) {
+  const isPrincipal = String(user?.role || '').trim().toLowerCase() === 'principal';
+
   if (activeTab === 'dueDashboard') {
     return (
       <div style={whiteCard}>
@@ -333,7 +336,7 @@ export default function PrincipalTeacherTabs({
       <div style={whiteCard}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
           <h3 style={{ color: COLORS.navyTop, margin: 0 }}>🔔 {txt.notices} ({notices.length})</h3>
-          {user.role === 'principal' && dismissedSet.size > 0 && typeof onRestoreDashboardNotices === 'function' && (
+          {isPrincipal && dismissedSet.size > 0 && typeof onRestoreDashboardNotices === 'function' && (
             <button
               type="button"
               onClick={onRestoreDashboardNotices}
@@ -353,7 +356,7 @@ export default function PrincipalTeacherTabs({
           )}
         </div>
 
-        {user.role === 'principal' && (
+        {isPrincipal && (
           <>
             <form
               onSubmit={async (e) => {
@@ -397,7 +400,7 @@ export default function PrincipalTeacherTabs({
                   <button
                     key={t.label}
                     type="button"
-                    onClick={() => setNewNotif({ title: t.title, message: t.message, category: t.category, targetRole: t.targetRole })}
+                    onClick={() => setNewNotif({ title: t.title, message: t.message, category: 'exam' === t.category ? 'exam' : t.category, targetRole: t.targetRole })}
                     style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${COLORS.border}`, background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                   >
                     {t.label}
@@ -481,7 +484,7 @@ export default function PrincipalTeacherTabs({
 
         {notices.map((n, idx) => {
           const noticeKey = getNoticeKey(n, idx);
-          const isHiddenOnDashboard = user.role === 'principal' && dismissedSet.has(noticeKey);
+          const isHiddenOnDashboard = isPrincipal && dismissedSet.has(noticeKey);
           return (
             <div
               key={n._id || n.id || idx}
@@ -497,19 +500,39 @@ export default function PrincipalTeacherTabs({
                 <div>
                   <strong>{n.title}</strong> <small>({n.date})</small>
                 </div>
-                {user.role === 'principal' && (
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: 999,
-                      background: isHiddenOnDashboard ? '#FEF3C7' : '#DCFCE7',
-                      color: isHiddenOnDashboard ? '#92400E' : '#166534',
-                    }}
-                  >
-                    {isHiddenOnDashboard ? 'डैशबोर्ड से हटाया गया' : 'डैशबोर्ड पर दिख रहा'}
-                  </span>
+                {isPrincipal && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: isHiddenOnDashboard ? '#FEF3C7' : '#DCFCE7',
+                        color: isHiddenOnDashboard ? '#92400E' : '#166534',
+                      }}
+                    >
+                      {isHiddenOnDashboard ? 'डैशबोर्ड से हटाया गया' : 'डैशबोर्ड पर दिख रहा'}
+                    </span>
+                    {!isHiddenOnDashboard && typeof onDismissDashboardNotice === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissDashboardNotice(n, idx)}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: 6,
+                          border: '1px solid #FCA5A5',
+                          background: '#FEE2E2',
+                          color: '#991B1B',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        हटाएँ
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
               <p style={{ margin: '4px 0 0' }}>{n.message}</p>
