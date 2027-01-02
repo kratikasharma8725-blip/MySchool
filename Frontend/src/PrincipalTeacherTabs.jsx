@@ -33,6 +33,8 @@ export default function PrincipalTeacherTabs({
   sylFilter,
   setSylFilter,
   syllabus,
+  dismissedNoticeIds = [],
+  onRestoreDashboardNotices,
 }) {
   if (activeTab === 'dueDashboard') {
     return (
@@ -323,9 +325,34 @@ export default function PrincipalTeacherTabs({
   }
 
   if (activeTab === 'notices') {
+    const dismissedSet = new Set(Array.isArray(dismissedNoticeIds) ? dismissedNoticeIds : []);
+    const getNoticeKey = (n, idx) =>
+      String(n?._id || n?.id || `${(n?.title || '').trim()}|${(n?.message || n?.body || '').trim()}|${n?.date || idx}`);
+
     return (
       <div style={whiteCard}>
-        <h3 style={{ color: COLORS.navyTop, marginTop: 0 }}>🔔 {txt.notices}</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <h3 style={{ color: COLORS.navyTop, margin: 0 }}>🔔 {txt.notices} ({notices.length})</h3>
+          {user.role === 'principal' && dismissedSet.size > 0 && typeof onRestoreDashboardNotices === 'function' && (
+            <button
+              type="button"
+              onClick={onRestoreDashboardNotices}
+              style={{
+                padding: '6px 10px',
+                borderRadius: 8,
+                border: `1px solid ${COLORS.border}`,
+                background: '#EFF6FF',
+                color: '#1D4ED8',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              डैशबोर्ड पर वापस लाएँ ({dismissedSet.size})
+            </button>
+          )}
+        </div>
+
         {user.role === 'principal' && (
           <>
             <form
@@ -452,15 +479,43 @@ export default function PrincipalTeacherTabs({
           </>
         )}
 
-        {notices.map((n, idx) => (
-          <div
-            key={n._id || n.id || idx}
-            style={{ background: '#F8FAFC', border: `1px solid ${COLORS.border}`, padding: 10, borderRadius: 8, marginBottom: 6 }}
-          >
-            <strong>{n.title}</strong> <small>({n.date})</small>
-            <p style={{ margin: '4px 0 0' }}>{n.message}</p>
-          </div>
-        ))}
+        {notices.map((n, idx) => {
+          const noticeKey = getNoticeKey(n, idx);
+          const isHiddenOnDashboard = user.role === 'principal' && dismissedSet.has(noticeKey);
+          return (
+            <div
+              key={n._id || n.id || idx}
+              style={{
+                background: isHiddenOnDashboard ? '#FFFBEB' : '#F8FAFC',
+                border: `1px solid ${isHiddenOnDashboard ? '#FCD34D' : COLORS.border}`,
+                padding: 10,
+                borderRadius: 8,
+                marginBottom: 6,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div>
+                  <strong>{n.title}</strong> <small>({n.date})</small>
+                </div>
+                {user.role === 'principal' && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      background: isHiddenOnDashboard ? '#FEF3C7' : '#DCFCE7',
+                      color: isHiddenOnDashboard ? '#92400E' : '#166534',
+                    }}
+                  >
+                    {isHiddenOnDashboard ? 'डैशबोर्ड से हटाया गया' : 'डैशबोर्ड पर दिख रहा'}
+                  </span>
+                )}
+              </div>
+              <p style={{ margin: '4px 0 0' }}>{n.message}</p>
+            </div>
+          );
+        })}
       </div>
     );
   }
