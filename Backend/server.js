@@ -5,6 +5,7 @@ const cors = require('cors');
 const crypto = require('crypto');
 
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 app.use(cors());
@@ -64,6 +65,7 @@ const teacherSchema = new mongoose.Schema(
     salary: { type: Number, default: 0 },
     photo: { type: String, default: '' },
     role: { type: String, default: 'teacher' },
+    dob: { type: String, default: '' }
   },
   { timestamps: true }
 );
@@ -119,6 +121,7 @@ const noticeSchema = new mongoose.Schema(
     title: { type: String, required: true },
     message: { type: String, required: true },
     audience: { type: String, enum: ['All', 'Teachers', 'Parents'], default: 'All' },
+    category: { type: String, default: 'general' },
     date: { type: String, default: () => new Date().toISOString().slice(0, 10) },
   },
   { timestamps: true }
@@ -412,6 +415,44 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
+function extractMonthDay(dobValue) {
+  if (!dobValue) return '';
+  const str = String(dobValue).trim();
+
+  // DD/MM/YYYY या DD-MM-YYYY
+  const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+
+  // YYYY-MM-DD
+  const ymd = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (ymd) {
+    return `${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+  }
+
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+function normalizeDOB_DDMMYYYY(val) {
+  if (!val) return '';
+  const str = String(val).trim();
+
+  const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+  }
+
+  const ymd = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (ymd) {
+    return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}/${ymd[1]}`;
+  }
+
+  return str;
+}
+
 // -------------------- 6. Dashboard Summary API --------------------
 const getLocalDateStr = (d = new Date()) => {
   const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
@@ -499,9 +540,16 @@ app.get('/api/dashboard/summary', async (req, res) => {
     const uniqueTeacherIds = new Set(todayTeacherAtt.map((t) => String(t.teacherId)));
     const myTeacherAttMarked = teacherId ? uniqueTeacherIds.has(String(teacherId)) : false;
 
-    const birthdayStudents = students
-      .filter((s) => s.dob && s.dob.slice(5, 10) === `${mm}-${dd}`)
-      .map((s) => ({ id: s._id, name: s.name, className: s.className, dob: s.dob }));
+   const birthdayStudents = students
+      .filter((s) => extractMonthDay(s.dob) === `${mm}-${dd}`)
+      .map((s) => ({
+        id: s._id,
+        name: s.name,
+        className: s.className,
+        dob: normalizeDOB_DDMMYYYY(s.dob),
+        mobile: s.mobile || '',
+        scholarNo: s.scholarNo || '',
+      }));
 
     res.json({
       success: true,
@@ -516,6 +564,58 @@ app.get('/api/dashboard/summary', async (req, res) => {
       totalDue: Math.max(0, totalFeeSum - totalPaidSum),
       pendingLeaves: pendingLeaves.length,
       birthdayStudents,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.get('/api/birthdays/today', async (req, res) => {
+  try {
+    const todayStr = getLocalDateStr();
+    const [, mm, dd] = todayStr.split('-');
+    const todayMD = `${mm}-${dd}`;
+
+    const studentsRaw = await Student.find({ status: 'Active' }).lean();
+    const students = studentsRaw
+      .filter((s) => extractMonthDay(s.dob) === todayMD)
+      .map((s) => ({
+        _id: s._id,
+        id: s._id,
+        personType: 'student',
+        scholarNo: s.scholarNo || '',
+        name: s.name || '',
+        fatherName: s.fatherName || '',
+        className: s.className || '',
+        dob: normalizeDOB_DDMMYYYY(s.dob),
+        mobile: s.mobile || '',
+        photo: s.photo || '',
+      }));
+
+    const teachersRaw = await Teacher.find().lean();
+    const teachers = teachersRaw
+      .filter((t) => extractMonthDay(t.dob) === todayMD)
+      .map((t) => ({
+        _id: t._id,
+        id: t._id,
+        personType: 'teacher',
+        name: t.name || '',
+        dob: normalizeDOB_DDMMYYYY(t.dob),
+        mobile: t.mobile || '',
+        assignedClasses: Array.isArray(t.assignedClasses) ? t.assignedClasses : [],
+        photo: t.photo || '',
+      }));
+
+    const combined = [...teachers, ...students];
+
+    res.json({
+      success: true,
+      date: todayStr,
+      count: combined.length,
+      data: combined,
+      students,
+      teachers,
+      principalBirthday: null,
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -608,7 +708,9 @@ app.post('/api/students/bulk-import', async (req, res) => {
         samagraId,
         apaarId,
         penNo,
-        dob: getVal(row, ['Date of Birth', 'dob', 'DOB', 'जन्म तिथि', 'जन्मतिथि']),
+        dob: normalizeDOB_DDMMYYYY(
+          getVal(row, ['Date of Birth', 'dob', 'DOB', 'D.O.B', 'D.O.B.', 'Birth Date', 'जन्म तिथि', 'जन्मतिथि'])
+        ),
       };
 
       const matchQuery = [];
@@ -652,23 +754,121 @@ app.get('/api/teachers', async (req, res) => {
 });
 app.post('/api/teachers', async (req, res) => {
   try {
-    const { password, ...rest } = req.body;
-    const teacher = await Teacher.create({ ...rest, passwordHash: hashSecret(password || '123456') });
-    res.status(201).json({ success: true, data: teacher });
+    const { name, mobile, password, salary, assignedClasses, dob } = req.body;
+
+    if (!password || !String(password).trim()) {
+      return res.status(400).json({ success: false, message: 'पासवर्ड ज़रूरी है' });
+    }
+
+    const normalizedClasses = Array.isArray(assignedClasses)
+      ? assignedClasses
+      : String(assignedClasses || '')
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+
+    const teacher = await Teacher.create({
+      name: String(name || '').trim(),
+      mobile: String(mobile || '').trim(),
+      dob: normalizeDOB_DDMMYYYY(dob),
+      passwordHash: hashSecret(String(password).trim()),
+      salary: Number(salary) || 0,
+      assignedClasses: normalizedClasses,
+    });
+
+    const safeTeacher = teacher.toObject();
+    delete safeTeacher.passwordHash;
+    res.json({ success: true, data: safeTeacher });
   } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/teachers/:id', async (req, res) => {
+  try {
+    const { name, mobile, password, salary, assignedClasses, dob } = req.body;
+
+    const updateData = {
+      name: String(name || '').trim(),
+      mobile: String(mobile || '').trim(),
+      salary: Number(salary) || 0,
+    };
+
+    if (dob !== undefined) {
+      updateData.dob = normalizeDOB_DDMMYYYY(dob);
+    }
+
+    if (assignedClasses !== undefined) {
+      updateData.assignedClasses = Array.isArray(assignedClasses)
+        ? assignedClasses
+        : String(assignedClasses || '')
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean);
+    }
+
+    if (password && String(password).trim()) {
+      updateData.passwordHash = hashSecret(String(password).trim());
+    }
+
+    const updated = await Teacher.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateData },
+      { new: true }
+    ).select('-passwordHash');
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Teacher नहीं मिला' });
+    }
+
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
   }
 });
 app.put('/api/teachers/:id', async (req, res) => {
-  const { password, ...rest } = req.body;
-  if (password) rest.passwordHash = hashSecret(password);
-  const updated = await Teacher.findByIdAndUpdate(req.params.id, rest, { new: true }).select('-passwordHash');
-  res.json({ success: true, data: updated });
+  try {
+    const { name, mobile, password, salary, assignedClasses, dob } = req.body;
+
+    const updateData = {
+      name: String(name || '').trim(),
+      mobile: String(mobile || '').trim(),
+      salary: Number(salary) || 0,
+    };
+
+    if (dob !== undefined) {
+      updateData.dob = normalizeDOB_DDMMYYYY(dob); // <-- Edit में DOB अपडेट होगी
+    }
+
+    if (assignedClasses !== undefined) {
+      updateData.assignedClasses = Array.isArray(assignedClasses)
+        ? assignedClasses
+        : String(assignedClasses || '')
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean);
+    }
+
+    if (password && String(password).trim()) {
+      updateData.password = password;
+    }
+
+    const updated = await Teacher.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateData },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Teacher नहीं मिला' });
+    }
+
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
-app.delete('/api/teachers/:id', async (req, res) => {
-  await Teacher.findByIdAndDelete(req.params.id);
-  res.json({ success: true });
-});
+
 
 app.post('/api/attendance', async (req, res) => {
   const { date, className, records } = req.body;
@@ -680,6 +880,36 @@ app.post('/api/attendance', async (req, res) => {
   }
   const created = await Attendance.create({ date, className, records });
   res.status(201).json({ success: true, message: 'अटेंडेंस सेव हो गई!', data: created });
+});
+
+app.get('/api/attendance/history', async (req, res) => {
+  try {
+    const { className } = req.query;
+    const filter = {};
+    if (className && className !== 'All') {
+      filter.className = className;
+    }
+
+    const docs = await Attendance.find(filter).sort({ date: -1, createdAt: -1 }).limit(60).lean();
+    const data = docs.map((doc) => {
+      const records = Array.isArray(doc.records) ? doc.records : [];
+      const presentCount = records.filter((r) => String(r.status).toLowerCase() === 'present').length;
+      const absentCount = records.length - presentCount;
+      return {
+        _id: doc._id,
+        date: doc.date,
+        className: doc.className,
+        presentCount,
+        absentCount,
+        totalCount: records.length,
+        records,
+      };
+    });
+
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
 app.post('/api/teacher-attendance', async (req, res) => {
@@ -756,8 +986,47 @@ app.post('/api/diary', async (req, res) => res.status(201).json({ success: true,
 app.delete('/api/diary/:id', async (req, res) => { await DigitalDiary.findByIdAndDelete(req.params.id); res.json({ success: true }); });
 
 // -------------------- 11. Notices, Leaves, Syllabus, Tests, Expenses, Timetable, Gallery --------------------
-app.get('/api/notices', async (req, res) => res.json({ success: true, data: await Notice.find().sort({ createdAt: -1 }) }));
-app.post('/api/notices', async (req, res) => res.status(201).json({ success: true, data: await Notice.create(req.body) }));
+app.get('/api/notices', async (req, res) => {
+  try {
+    const { audience, sinceHours = '24' } = req.query;
+    const hours = Math.max(1, Number(sinceHours) || 24);
+    const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000);
+
+    const filter = {
+      $or: [
+        { createdAt: { $gte: cutoff } },
+        { createdAt: { $exists: false } },
+      ],
+    };
+
+    if (audience && audience !== 'All') {
+      filter.audience = { $in: [audience, 'All'] };
+    }
+
+    const data = await Notice.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(50);
+
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+app.post('/api/notices', async (req, res) => {
+  try {
+    const { title, message, audience = 'All', category = 'general', date } = req.body || {};
+    const created = await Notice.create({
+      title,
+      message,
+      audience,
+      category,
+      date: date || getLocalDateStr(),
+    });
+    res.status(201).json({ success: true, data: created });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
 
 app.get('/api/leaves', async (req, res) => res.json({ success: true, data: await LeaveRequest.find().sort({ createdAt: -1 }) }));
 app.post('/api/leaves', async (req, res) => res.status(201).json({ success: true, data: await LeaveRequest.create(req.body) }));
@@ -898,9 +1167,26 @@ const PORT = process.env.PORT || 5003;
 const frontendDistPath = path.join(__dirname, '../Frontend/dist');
 app.use(express.static(frontendDistPath));
 
-app.use((req, res) => {
-  res.sendFile(path.join(frontendDistPath, 'index.html'));
+
+
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ success: false, message: 'API route not found' });
 });
+
+
+const indexHtmlPath = path.join(frontendDistPath, 'index.html');
+
+if (fs.existsSync(indexHtmlPath)) {
+  app.use(express.static(frontendDistPath));
+  app.use((req, res) => {
+    res.sendFile(indexHtmlPath);
+  });
+} else {
+  app.use((req, res) => {
+    res.status(200).send('MGVM ERP Backend running. Use Vite dev server on 5173.');
+  });
+}
 
 
 
